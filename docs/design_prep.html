@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Convolution Accelerator — Design Prep</title>
+<style>
+  @page { size: letter; margin: 0; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Archivo R'; color: #16181d; }
+
+  .page { width: 8.5in; height: 11in; position: relative; page-break-after: always; background: #fff; padding: 0.7in 0.9in 1in 0.9in; overflow: hidden; }
+  .page.blue { background: #0938DD; color: #fff; }
+
+  .dots {
+    background-image: radial-gradient(rgba(255,255,255,0.95) 1.7px, transparent 1.7px);
+    background-size: 0.45in 0.45in;
+    background-position: 0.22in 0.22in;
+  }
+
+  .mono  { font-family: 'Space Mono'; }
+  .monob { font-family: 'Space Mono'; font-weight: bold; }
+  .display { font-family: 'Space Mono'; font-weight: bold; text-transform: uppercase; letter-spacing: 0.01em; line-height: 1.08; }
+  .kicker { font-family: 'Space Mono'; font-weight: bold; font-size: 10px; letter-spacing: 0.16em; color: #0938DD; margin-bottom: 6px; }
+  h1 { font-family: 'Space Mono'; font-weight: bold; color: #0938DD; font-size: 30px; line-height: 1.15; margin-bottom: 12px; }
+  h2 { font-family: 'Space Mono'; font-weight: bold; color: #0938DD; font-size: 15px; margin: 16px 0 6px 0; }
+  .body { font-size: 10.6px; line-height: 1.6; max-width: 6.7in; margin-bottom: 8px; }
+  .body b, td b, .d b, .ti b { font-family: 'Archivo SB'; font-weight: normal; }
+  .blue { color: #0938DD; }
+  code, .c { font-family: 'Space Mono'; font-size: 9.4px; color: #0938DD; }
+
+  .callout { border: 2px solid #0938DD; padding: 11px 15px 9px 15px; margin: 12px 0; max-width: 6.7in; }
+  .callout .clabel { font-family: 'Space Mono'; font-weight: bold; font-size: 9px; letter-spacing: 0.14em; color: #0938DD; margin-bottom: 5px; }
+  .callout .body { margin: 0 0 4px 0; font-size: 10.3px; }
+
+  table.data { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  table.data th { font-family: 'Space Mono'; font-weight: bold; font-size: 8.4px; letter-spacing: 0.08em; text-transform: uppercase; color: #0938DD; text-align: left; padding: 5px 7px; border: 1px solid #0938DD; }
+  table.data td { font-size: 9.8px; line-height: 1.42; padding: 5px 7px; border: 1px solid #0938DD; vertical-align: top; }
+  table.data td.n { font-family: 'Space Mono'; font-size: 9.3px; text-align: right; white-space: nowrap; }
+  table.data tr.key td { font-family: 'Archivo SB'; }
+
+  .todo { margin: 8px 0; }
+  .todo .ti { position: relative; padding-left: 22px; font-size: 10.4px; line-height: 1.5; margin-bottom: 5px; max-width: 6.7in; }
+  .todo .ti::before { content: ""; position: absolute; left: 0; top: 2px; width: 10px; height: 10px; border: 2px solid #0938DD; }
+  .todo .ti.done::before { background: #0938DD; }
+  .todo .ti .note { color: #8b8e97; font-size: 9.6px; }
+
+  .statrow { display: table; width: 100%; border-spacing: 14px 0; margin: 10px 0 4px -14px; }
+  .stat { display: table-cell; width: 33%; border-top: 2px solid #0938DD; padding-top: 8px; }
+  .stat .n { font-family: 'Space Mono'; font-weight: bold; font-size: 30px; color: #0938DD; line-height: 1; }
+  .stat .lbl { font-size: 9.8px; margin-top: 5px; line-height: 1.4; }
+
+  .steps { margin: 8px 0; }
+  .step { display: table; width: 100%; margin-bottom: 7px; }
+  .step .num { display: table-cell; width: 44px; font-family: 'Space Mono'; font-size: 22px; color: #0938DD; vertical-align: top; }
+  .step .st { display: table-cell; vertical-align: top; padding-top: 3px; }
+  .step .st .t { font-family: 'Space Mono'; font-weight: bold; font-size: 11px; color: #0938DD; margin-bottom: 2px; }
+  .step .st .d { font-size: 10.2px; line-height: 1.5; max-width: 6in; }
+
+  .timeline { margin: 10px 0; border-left: 2px solid #0938DD; }
+  .tl { position: relative; padding: 0 0 10px 22px; }
+  .tl::before { content: ""; position: absolute; left: -7px; top: 3px; width: 10px; height: 10px; border: 2px solid #0938DD; background: #fff; border-radius: 50%; }
+  .tl .when { font-family: 'Space Mono'; font-weight: bold; font-size: 9px; letter-spacing: 0.1em; color: #0938DD; margin-bottom: 1px; }
+  .tl .what { font-size: 10.2px; line-height: 1.45; max-width: 6.2in; }
+
+  .code { font-family: 'Space Mono'; font-size: 8.6px; line-height: 1.5; color: #16181d; border: 1px solid #0938DD; border-left: 4px solid #0938DD; padding: 8px 12px; margin: 8px 0; white-space: pre; }
+  .code .cm { color: #0938DD; }
+
+  .figcap { font-family: 'Space Mono'; font-size: 8.5px; letter-spacing: 0.06em; color: #0938DD; margin-top: 4px; margin-bottom: 6px; }
+  .two { display: table; width: 100%; }
+  .two .l { display: table-cell; width: 50%; padding-right: 14px; vertical-align: top; }
+  .two .r { display: table-cell; width: 50%; padding-left: 14px; vertical-align: top; }
+
+  .footer { position: absolute; bottom: 0.45in; left: 0.9in; right: 0.9in; display: table; width: calc(100% - 1.8in); font-family: 'Space Mono'; font-size: 8.5px; letter-spacing: 0.1em; color: #0938DD; }
+  .footer .l { display: table-cell; } .footer .r { display: table-cell; text-align: right; }
+  .page.blue .footer { color: #fff; }
+</style>
+</head>
+<body>
+
+<!-- ============================== COVER ============================== -->
+<div class="page blue" style="padding: 0;">
+  <div style="display: table; width: 100%; padding: 16px 0.35in;">
+    <span class="monob" style="display: table-cell; font-size: 11px; width: 0.9in;">CMPG307</span>
+    <span style="display: table-cell; font-size: 12px;">Design preparation for the 8×8 systolic convolution accelerator, RTL to GDS in sky130</span>
+  </div>
+  <div class="dots" style="height: 1.8in;"></div>
+  <div class="display" style="font-size: 66px; padding: 0.55in 0.35in 0 0.35in;">Convolution<br>Accelerator<br>Design Prep</div>
+  <div style="padding: 0.35in 0.35in 0 0.35in; font-size: 13px; line-height: 1.6; max-width: 5.6in;">
+    The architecture choice with the numbers behind it, how each block works cycle by cycle,
+    the memory plan, what to optimise next, and a plan to the 20 December deadline.
+    Companion to the sample Verilog in <span class="monob">illustration/rtl/</span>.
+  </div>
+  <div class="display" style="position: absolute; bottom: 0.5in; right: 0.35in; text-align: right; font-size: 40px;">CMPG307<br>Project Prep</div>
+</div>
+
+<!-- ============================== CONTENTS ============================== -->
+<div class="page blue" style="padding-top: 1.6in;">
+  <div style="font-size: 40px; font-family: 'Archivo R'; margin-bottom: 0.45in; text-align: center;">Inside</div>
+  <table style="margin: 0 auto; font-size: 13.5px; line-height: 2.05; border-collapse: collapse;">
+    <tr><td class="monob" style="padding-right: 26px;">01</td><td>The job in numbers</td><td class="mono" style="padding-left: 40px; text-align: right;">03</td></tr>
+    <tr><td class="monob">02</td><td>Choosing the dataflow</td><td class="mono" style="text-align: right;">04</td></tr>
+    <tr><td class="monob">03</td><td>The machine at a glance</td><td class="mono" style="text-align: right;">05</td></tr>
+    <tr><td class="monob">04</td><td>The mapping onto the array</td><td class="mono" style="text-align: right;">06</td></tr>
+    <tr><td class="monob">05</td><td>One tile, cycle by cycle</td><td class="mono" style="text-align: right;">07</td></tr>
+    <tr><td class="monob">06</td><td>The memory plan</td><td class="mono" style="text-align: right;">08</td></tr>
+    <tr><td class="monob">07</td><td>Input side: the row realigner</td><td class="mono" style="text-align: right;">09</td></tr>
+    <tr><td class="monob">08</td><td>Output path: drain, rescale, write, send</td><td class="mono" style="text-align: right;">10</td></tr>
+    <tr><td class="monob">09</td><td>The controller</td><td class="mono" style="text-align: right;">11</td></tr>
+    <tr><td class="monob">10</td><td>Measured results and the budget</td><td class="mono" style="text-align: right;">12</td></tr>
+    <tr><td class="monob">11</td><td>What to optimise next</td><td class="mono" style="text-align: right;">13</td></tr>
+    <tr><td class="monob">12</td><td>Reading the sample code</td><td class="mono" style="text-align: right;">14</td></tr>
+    <tr><td class="monob">13</td><td>From RTL to GDS</td><td class="mono" style="text-align: right;">15</td></tr>
+    <tr><td class="monob">14</td><td>Plan, team split and discussion prep</td><td class="mono" style="text-align: right;">16</td></tr>
+    <tr><td class="monob">15</td><td>Reading list</td><td class="mono" style="text-align: right;">18</td></tr>
+  </table>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">02</span></div>
+</div>
+
+<!-- ============================== 01 THE JOB IN NUMBERS ============================== -->
+<div class="page">
+  <div class="kicker">01 — THE JOB</div>
+  <h1>The job in numbers</h1>
+  <div class="body">One job convolves an N×N image (N = 16…64) with a K×K kernel (K = 2…16), stride 1, no padding, kernel not flipped. Every output pixel is a sum of K² products, rescaled to 8 bits. The time score uses a fixed reference workload: two jobs, N = 64 with K = 3, and N = 64 with K = 16.</div>
+
+  <div class="statrow">
+    <div class="stat"><div class="n">614,656</div><div class="lbl">MACs in the K = 16 reference job: 95% of all the work in the reference workload</div></div>
+    <div class="stat"><div class="n">9,604</div><div class="lbl">cycles at the very least for that job, even if all 64 PEs work every cycle</div></div>
+    <div class="stat"><div class="n">8 KB</div><div class="lbl">of SRAM macros at most. The image alone is 4 KB when N = 64</div></div>
+  </div>
+
+  <table class="data">
+    <tr><th>Reference job</th><th>Outputs</th><th>MACs</th><th>Min cycles (64 PEs)</th><th>Input words</th><th>Output words</th></tr>
+    <tr><td>N = 64, K = 3</td><td class="n">3,844</td><td class="n">34,596</td><td class="n">541</td><td class="n">3 + 1,024</td><td class="n">961</td></tr>
+    <tr class="key"><td>N = 64, K = 16</td><td class="n">2,401</td><td class="n">614,656</td><td class="n">9,604</td><td class="n">64 + 1,024</td><td class="n">601</td></tr>
+  </table>
+
+  <div class="body"><b>What follows.</b> The K = 16 job decides the time score, so <b>how busy the array stays on large kernels</b> matters most. For K = 3 the computing is small: just streaming 1,027 words in takes longer than the 541 cycles of MACs. That job is decided by the I/O and by how much computing overlaps it.</div>
+
+  <h2>The fixed rules that shape every design choice</h2>
+  <table class="data">
+    <tr><th style="width: 34%;">Rule (handout)</th><th>What it forces</th></tr>
+    <tr><td>Exactly 8×8 identical PEs, neighbours only; only edge PEs get outside data; one hop per cycle</td><td>No broadcast of a weight to all 64 PEs. Every value enters at an edge and is passed along, which creates the <b>skew</b>.</td></tr>
+    <tr><td>Registers hold only the working set; bulk data in SRAM macros, ≤ 8 KB, no flip-flop buffers</td><td>Image, kernel and waiting results live in SRAM. Small pipeline registers are fine; a FIFO of results in flip-flops is not.</td></tr>
+    <tr><td>SRAM macro: inputs sampled on the clock edge; data valid in the <b>next</b> cycle only</td><td>Every read is issued ahead of time, and its word is caught in a register on the one edge where it is valid (the PDK model drives the output to X right after the next edge).</td></tr>
+    <tr><td>Exact output rule; correctness = gate-level sim incl. hidden tests (all N, K, M, s; stalls; jobs back to back)</td><td>Correctness for every legal input, not just the public tests. Odd N, K = 2 and K = 16, and long stalls all need tests of your own.</td></tr>
+    <tr><td>PPA = time × area × energy vs the best fully correct design; no clean flow ⇒ PPA = 0</td><td>A clean, correct baseline is worth more than a fast design that fails. Optimise only after that.</td></tr>
+  </table>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">03</span></div>
+</div>
+
+<!-- ============================== 02 DATAFLOW ============================== -->
+<div class="page">
+  <div class="kicker">02 — THE CENTRAL DECISION</div>
+  <h1>Choosing the dataflow</h1>
+  <div class="body">The handout says it directly: <i>which PE computes which product, and in which order</i> is the central design decision. Everything else (memory banks, feeders, controller) carries this decision out.</div>
+
+  <h2>Why the TPU trick does not apply</h2>
+  <div class="body">A TPU-style array turns convolution into a matrix product (im2col) and keeps one filter per array column. This project has <b>one image and one kernel</b>, so im2col gives a (outputs × K²) matrix times a (K² × 1) vector. That is a matrix-vector product: <b>only one column of the 8×8 array would be busy</b>. The design needs a mapping built for convolution itself.</div>
+
+  <h2>The three families against our rules</h2>
+  <table class="data">
+    <tr><th style="width: 19%;">Dataflow</th><th style="width: 15%;">Stays in the PE</th><th>What happens at K = 16 on 8×8</th><th style="width: 15%;">Verdict</th></tr>
+    <tr><td>Weight-stationary (TPU style)</td><td>64 weights</td><td>256 weights need 4 passes. Partial sums between passes: 2,401 outputs × 24 bits ≈ <b>7.2 KB</b>, plus the 4 KB image: over the 8 KB limit.</td><td>Ruled out by the memory cap</td></tr>
+    <tr><td>Row-stationary (Eyeriss)</td><td>one kernel row</td><td>Needs K = 16 PE rows; we have 8, so 2 passes with stored partial sums. Eyeriss also sends image rows diagonally, which neighbour-only links cannot do directly.</td><td>Possible, but complex</td></tr>
+    <tr class="key"><td>Output-stationary 8×8 tile (ShiDianNao style)</td><td>the running sum</td><td>Each PE keeps its sum until all K² products are in. Nothing leaves early, so <b>no partial-sum memory</b>, and every K from 2 to 16 uses the same schedule.</td><td><b>Chosen</b></td></tr>
+  </table>
+
+  <div class="callout">
+    <div class="clabel">THE DECISION</div>
+    <div class="body">Output-stationary. The array computes one <b>8×8 tile of output pixels</b> at a time, and PE(i,j) owns out[r0+i][c0+j]. ShiDianNao (ISCA 2015) is the closest published design: an 8×8 output-stationary array. It <b>broadcasts</b> each weight to every PE, which our rules forbid, so here the weight is <b>passed down the columns</b> instead. The price is a skew of one cycle per row.</div>
+  </div>
+
+  <h2>What the choice costs, honestly</h2>
+  <div class="body">Two losses are built in (both measured on page 12):</div>
+  <div class="todo">
+    <div class="ti"><b>Edge tiles.</b> At K = 16 the output is 49×49; covered by 7×7 tiles of 8×8 = 56×56 positions, so 77% of the PE slots do useful work.</div>
+    <div class="ti"><b>Refilling the pixel row.</b> Each kernel row restarts the pixel stream: 7 fill cycles before the first MAC (plus padding to a multiple of 4). At K = 16 that is 16 useful cycles out of 24 per kernel row (67%).</div>
+  </div>
+  <div class="body">Together these give about 51% array use at K = 16. Page 13 shows how to win most of it back once the baseline works.</div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">04</span></div>
+</div>
+
+<!-- ============================== 03 MACHINE AT A GLANCE ============================== -->
+<div class="page">
+  <div class="kicker">03 — BLOCKS</div>
+  <h1>The machine at a glance</h1>
+  <div class="body">The handout's six roles (input side, memory, compute core, output stage, output side, controller) become these blocks. Solid arrows show data, dashed arrows show commands.</div>
+
+  <svg width="640" height="330" viewBox="0 0 640 330" style="margin-top: 4px;">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0938DD"/></marker>
+    </defs>
+    <g font-family="Space Mono" font-size="9" fill="#16181d">
+      <!-- controller -->
+      <rect x="150" y="8" width="330" height="40" fill="#0938DD"/>
+      <text x="315" y="25" text-anchor="middle" fill="#fff" font-weight="bold" font-size="10">CONTROLLER</text>
+      <text x="315" y="39" text-anchor="middle" fill="#fff" font-size="8">job FSM + sequencer: one command per cycle</text>
+      <!-- input side -->
+      <rect x="8" y="92" width="96" height="44" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="56" y="110" text-anchor="middle" font-weight="bold" fill="#0938DD">INPUT SIDE</text>
+      <text x="56" y="124" text-anchor="middle" font-size="7.5">row realigner</text>
+      <!-- image ram -->
+      <rect x="8" y="188" width="96" height="52" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="56" y="207" text-anchor="middle" font-weight="bold" fill="#0938DD">IMAGE RAM</text>
+      <text x="56" y="221" text-anchor="middle" font-size="7.5">2 × 2 KB macro</text>
+      <text x="56" y="232" text-anchor="middle" font-size="7.5">even / odd rows</text>
+      <!-- feeders -->
+      <rect x="140" y="188" width="96" height="52" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="188" y="207" text-anchor="middle" font-weight="bold" fill="#0938DD">PIXEL</text>
+      <text x="188" y="219" text-anchor="middle" font-weight="bold" fill="#0938DD">FEEDERS ×8</text>
+      <text x="188" y="232" text-anchor="middle" font-size="7.5">one per array row</text>
+      <!-- weight feeder -->
+      <rect x="270" y="92" width="96" height="44" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="318" y="110" text-anchor="middle" font-weight="bold" fill="#0938DD">WEIGHT</text>
+      <text x="318" y="122" text-anchor="middle" font-weight="bold" fill="#0938DD">FEEDER</text>
+      <!-- array -->
+      <rect x="270" y="170" width="96" height="88" fill="#0938DD"/>
+      <text x="318" y="205" text-anchor="middle" fill="#fff" font-weight="bold" font-size="11">PE ARRAY</text>
+      <text x="318" y="221" text-anchor="middle" fill="#fff" font-size="9">8 × 8</text>
+      <text x="318" y="236" text-anchor="middle" fill="#fff" font-size="7.5">output-stationary</text>
+      <!-- rescale -->
+      <rect x="400" y="92" width="96" height="44" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="448" y="110" text-anchor="middle" font-weight="bold" fill="#0938DD">RESCALE ×8</text>
+      <text x="448" y="124" text-anchor="middle" font-size="7.5">min(round(acc·M/2^s),255)</text>
+      <!-- writer -->
+      <rect x="530" y="92" width="100" height="44" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="580" y="110" text-anchor="middle" font-weight="bold" fill="#0938DD">OUTPUT</text>
+      <text x="580" y="122" text-anchor="middle" font-weight="bold" fill="#0938DD">WRITER</text>
+      <!-- out ram -->
+      <rect x="530" y="188" width="100" height="52" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="580" y="207" text-anchor="middle" font-weight="bold" fill="#0938DD">OUT RAM</text>
+      <text x="580" y="221" text-anchor="middle" font-size="7.5">2 × 1 KB macro</text>
+      <text x="580" y="232" text-anchor="middle" font-size="7.5">buffer + kernel</text>
+      <!-- output side -->
+      <rect x="530" y="276" width="100" height="44" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="580" y="295" text-anchor="middle" font-weight="bold" fill="#0938DD">OUTPUT SIDE</text>
+      <text x="580" y="309" text-anchor="middle" font-size="7.5">words in order</text>
+    </g>
+    <g stroke="#0938DD" stroke-width="1.5" fill="none">
+      <!-- input stream -->
+      <path d="M 56 64 L 56 90" marker-end="url(#ah)"/>
+      <!-- input side -> image ram -->
+      <path d="M 56 136 L 56 186" marker-end="url(#ah)"/>
+      <!-- input side -> out ram (kernel) -->
+      <path d="M 104 150 L 520 150 L 560 150 L 560 186" marker-end="url(#ah)"/>
+      <!-- image ram -> feeders -->
+      <path d="M 104 214 L 138 214" marker-end="url(#ah)"/>
+      <!-- feeders -> array -->
+      <path d="M 236 214 L 268 214" marker-end="url(#ah)"/>
+      <!-- weight feeder -> array -->
+      <path d="M 318 136 L 318 168" marker-end="url(#ah)"/>
+      <!-- out ram -> weight feeder (kernel) -->
+      <path d="M 545 188 L 545 168 L 340 168 L 340 138" marker-end="url(#ah)"/>
+      <!-- array -> rescale -->
+      <path d="M 366 190 L 448 190 L 448 138" marker-end="url(#ah)"/>
+      <!-- rescale -> writer -->
+      <path d="M 496 114 L 528 114" marker-end="url(#ah)"/>
+      <!-- writer -> out ram -->
+      <path d="M 600 136 L 600 186" marker-end="url(#ah)"/>
+      <!-- out ram -> output side -->
+      <path d="M 580 240 L 580 274" marker-end="url(#ah)"/>
+      <!-- control (dashed) -->
+      <path d="M 200 48 L 200 186" stroke-dasharray="4 3" marker-end="url(#ah)"/>
+      <path d="M 318 48 L 318 90" stroke-dasharray="4 3" marker-end="url(#ah)"/>
+      <path d="M 470 48 L 580 48 L 580 90" stroke-dasharray="4 3" marker-end="url(#ah)"/>
+      <path d="M 150 28 L 80 28 L 80 90" stroke-dasharray="4 3" marker-end="url(#ah)"/>
+    </g>
+    <g font-family="Space Mono" font-size="7.5" fill="#0938DD">
+      <text x="12" y="60">in_data</text>
+      <text x="380" y="146">kernel words</text>
+      <text x="380" y="164">weights</text>
+      <text x="372" y="186">sums (top edge)</text>
+      <text x="206" y="80">commands, skewed 1 cycle/row</text>
+      <text x="586" y="70">tile info</text>
+      <text x="586" y="270">out_data</text>
+    </g>
+  </svg>
+  <div class="figcap">FIG. 1 — THE BLOCKS OF THE SAMPLE DESIGN AND THE FILES THAT HOLD THEM</div>
+
+  <table class="data">
+    <tr><th style="width: 20%;">Block</th><th style="width: 22%;">File</th><th>Job in one line</th></tr>
+    <tr><td>Controller</td><td class="c">controller.v</td><td>Job phases (FSM) and the four nested loops that issue one command per cycle.</td></tr>
+    <tr><td>Input side</td><td class="c">input_side.v</td><td>Kernel words into the kernel area; image words realigned so every row starts on a word.</td></tr>
+    <tr><td>Image RAM / Out RAM</td><td class="c">image_ram.v, out_ram.v</td><td>Wrappers around the four PDK SRAM macros; route each request to its bank and port.</td></tr>
+    <tr><td>Pixel feeders ×8</td><td class="c">pixel_feeder.v</td><td>Stream one image row into the right edge of one array row, one pixel per shift.</td></tr>
+    <tr><td>Weight feeder</td><td class="c">weight_feeder.v</td><td>Fetches W[u][v] and launches the token (weight + control bits) into the top row.</td></tr>
+    <tr><td>PE array</td><td class="c">pe.v, pe_array.v</td><td>64 PEs: tokens down, pixels left, finished sums up.</td></tr>
+    <tr><td>Rescale ×8</td><td class="c">rescale.v</td><td>The output rule, 2-stage pipeline, one per column.</td></tr>
+    <tr><td>Output writer</td><td class="c">output_writer.v</td><td>Puts each tile row at its final stream position in the buffer (byte masks).</td></tr>
+    <tr><td>Output side</td><td class="c">output_side.v</td><td>Reads finished words in order and holds them on out_data until taken.</td></tr>
+  </table>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">05</span></div>
+</div>
+
+<!-- ============================== 04 MAPPING ============================== -->
+<div class="page">
+  <div class="kicker">04 — THE MAPPING</div>
+  <h1>Three things move, one stays</h1>
+  <div class="body">PE(i,j) keeps the running sum of out[r0+i][c0+j]. To build it, three kinds of data travel through the array, each one hop per cycle:</div>
+
+  <svg width="640" height="300" viewBox="0 0 640 300">
+    <defs>
+      <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0938DD"/></marker>
+    </defs>
+    <g font-family="Space Mono" font-size="8.5" fill="#0938DD">
+      <text x="268" y="14" text-anchor="middle" font-weight="bold">TOKEN = W[u][v] + shift · mac · first · last  (same for all 8 columns)</text>
+      <text x="268" y="292" text-anchor="middle" font-weight="bold">PIXELS SHIFT LEFT ←   one pixel per "shift" token</text>
+      <text x="40" y="150" text-anchor="middle" font-weight="bold" transform="rotate(-90 40 150)">FINISHED SUMS GO UP ↑ (every 2 cycles)</text>
+    </g>
+    <!-- token arrows -->
+    <g stroke="#0938DD" stroke-width="1.5">
+      <path d="M 165 22 L 165 40" marker-end="url(#ah2)"/><path d="M 195 22 L 195 40" marker-end="url(#ah2)"/>
+      <path d="M 225 22 L 225 40" marker-end="url(#ah2)"/><path d="M 255 22 L 255 40" marker-end="url(#ah2)"/>
+      <path d="M 285 22 L 285 40" marker-end="url(#ah2)"/><path d="M 315 22 L 315 40" marker-end="url(#ah2)"/>
+      <path d="M 345 22 L 345 40" marker-end="url(#ah2)"/><path d="M 375 22 L 375 40" marker-end="url(#ah2)"/>
+      <!-- result up arrow -->
+      <path d="M 62 270 L 62 34" marker-end="url(#ah2)"/>
+    </g>
+    <!-- grid of PEs: x0=152, y0=44, pitch 30, size 26 -->
+    <g fill="none" stroke="#0938DD" stroke-width="1.3">
+      <rect x="152" y="44" width="26" height="26"/><rect x="182" y="44" width="26" height="26"/><rect x="212" y="44" width="26" height="26"/><rect x="242" y="44" width="26" height="26"/><rect x="272" y="44" width="26" height="26"/><rect x="302" y="44" width="26" height="26"/><rect x="332" y="44" width="26" height="26"/><rect x="362" y="44" width="26" height="26"/>
+      <rect x="152" y="74" width="26" height="26"/><rect x="182" y="74" width="26" height="26"/><rect x="212" y="74" width="26" height="26"/><rect x="242" y="74" width="26" height="26"/><rect x="272" y="74" width="26" height="26"/><rect x="302" y="74" width="26" height="26"/><rect x="332" y="74" width="26" height="26"/><rect x="362" y="74" width="26" height="26"/>
+      <rect x="152" y="104" width="26" height="26"/><rect x="182" y="104" width="26" height="26"/><rect x="212" y="104" width="26" height="26"/><rect x="242" y="104" width="26" height="26"/><rect x="272" y="104" width="26" height="26"/><rect x="302" y="104" width="26" height="26"/><rect x="332" y="104" width="26" height="26"/><rect x="362" y="104" width="26" height="26"/>
+      <rect x="152" y="134" width="26" height="26"/><rect x="182" y="134" width="26" height="26"/><rect x="212" y="134" width="26" height="26"/><rect x="242" y="134" width="26" height="26"/><rect x="272" y="134" width="26" height="26"/><rect x="302" y="134" width="26" height="26"/><rect x="332" y="134" width="26" height="26"/><rect x="362" y="134" width="26" height="26"/>
+      <rect x="152" y="164" width="26" height="26"/><rect x="182" y="164" width="26" height="26"/><rect x="212" y="164" width="26" height="26"/><rect x="242" y="164" width="26" height="26"/><rect x="272" y="164" width="26" height="26"/><rect x="302" y="164" width="26" height="26"/><rect x="332" y="164" width="26" height="26"/><rect x="362" y="164" width="26" height="26"/>
+      <rect x="152" y="194" width="26" height="26"/><rect x="182" y="194" width="26" height="26"/><rect x="212" y="194" width="26" height="26"/><rect x="242" y="194" width="26" height="26"/><rect x="272" y="194" width="26" height="26"/><rect x="302" y="194" width="26" height="26"/><rect x="332" y="194" width="26" height="26"/><rect x="362" y="194" width="26" height="26"/>
+      <rect x="152" y="224" width="26" height="26"/><rect x="182" y="224" width="26" height="26"/><rect x="212" y="224" width="26" height="26"/><rect x="242" y="224" width="26" height="26"/><rect x="272" y="224" width="26" height="26"/><rect x="302" y="224" width="26" height="26"/><rect x="332" y="224" width="26" height="26"/><rect x="362" y="224" width="26" height="26"/>
+      <rect x="152" y="254" width="26" height="26"/><rect x="182" y="254" width="26" height="26"/><rect x="212" y="254" width="26" height="26"/><rect x="242" y="254" width="26" height="26"/><rect x="272" y="254" width="26" height="26"/><rect x="302" y="254" width="26" height="26"/><rect x="332" y="254" width="26" height="26"/><rect x="362" y="254" width="26" height="26"/>
+    </g>
+    <!-- highlighted PE(2,5) -->
+    <rect x="302" y="104" width="26" height="26" fill="#0938DD"/>
+    <g font-family="Space Mono" font-size="7.5" fill="#0938DD">
+      <text x="146" y="61" text-anchor="end">row 0</text>
+      <text x="146" y="271" text-anchor="end">row 7</text>
+    </g>
+    <!-- feeders -->
+    <g font-family="Space Mono" font-size="7.5" fill="#0938DD" stroke="none">
+      <text x="452" y="61">feeder 0 · image row r0+u</text>
+      <text x="452" y="91">feeder 1 · row r0+u+1</text>
+      <text x="452" y="121">feeder 2 · row r0+u+2</text>
+      <text x="452" y="271">feeder 7 · row r0+u+7</text>
+      <text x="452" y="196">(1 cycle later per row)</text>
+    </g>
+    <g stroke="#0938DD" stroke-width="1.3">
+      <path d="M 444 57 L 392 57" marker-end="url(#ah2)"/><path d="M 444 87 L 392 87" marker-end="url(#ah2)"/>
+      <path d="M 444 117 L 392 117" marker-end="url(#ah2)"/><path d="M 444 147 L 392 147" marker-end="url(#ah2)"/>
+      <path d="M 444 177 L 392 177" marker-end="url(#ah2)"/><path d="M 444 207 L 392 207" marker-end="url(#ah2)"/>
+      <path d="M 444 237 L 392 237" marker-end="url(#ah2)"/><path d="M 444 267 L 392 267" marker-end="url(#ah2)"/>
+    </g>
+    <g font-family="Space Mono" font-size="7.5" fill="#16181d">
+      <text x="452" y="146">PE(2,5) owns out[r0+2][c0+5]</text>
+    </g>
+  </svg>
+  <div class="figcap">FIG. 2 — THE 8×8 ARRAY. ONLY EDGE PES TOUCH THE OUTSIDE: TOP ROW (TOKENS), RIGHT COLUMN (PIXELS), TOP ROW (RESULTS OUT)</div>
+
+  <div class="steps">
+    <div class="step"><div class="num">01</div><div class="st"><div class="t">Tokens go down</div><div class="d">Each cycle the controller launches one token into all 8 top PEs: the weight W[u][v] plus four bits. <span class="c">shift</span>: take your right neighbour's pixel. <span class="c">mac</span>: multiply-accumulate. <span class="c">first</span>: start the sum at 0. <span class="c">last</span>: the sum is finished. The token moves down one row per cycle, so <b>row i does row 0's work exactly i cycles later</b> (the skew).</div></div></div>
+    <div class="step"><div class="num">02</div><div class="st"><div class="t">Pixels go left</div><div class="d">Feeder i pushes image row r0+u+i into PE(i,7), one pixel per shift; the row slides left. After token idx (idx ≥ 7), PE(i,j) holds column c0+j+(idx−7), which is exactly I[r0+i+u][c0+j+v] with v = idx−7. Feeder i is also delayed by i cycles, so it stays in step with its row.</div></div></div>
+    <div class="step"><div class="num">03</div><div class="st"><div class="t">Sums stay, then go up</div><div class="d">After the last MAC the sum is copied into a separate <span class="c">res</span> register and moves up the column. Rows finish one cycle apart and move against the skew, so finished rows leave the top edge <b>every 2 cycles</b> (row i at T+2i+1). That is 8 rows in 15 cycles, faster than any tile (≥ 24 cycles).</div></div></div>
+  </div>
+  <div class="callout">
+    <div class="clabel">ONE TIMING RULE MAKES IT CONSISTENT</div>
+    <div class="body">A PE applies a token's <span class="c">shift</span> on the edge where the token <b>enters</b> it. During the one cycle the token sits in the PE, <span class="c">x_q</span> already holds the right pixel, and the MAC uses <span class="c">x_q · w_q</span>. All PEs in a row get the token on the same edge, so the left shift is an ordinary shift register.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">06</span></div>
+</div>
+
+<!-- ============================== 05 ONE TILE ============================== -->
+<div class="page">
+  <div class="kicker">05 — SCHEDULE</div>
+  <h1>One tile, cycle by cycle</h1>
+  <div class="body">For each kernel row u, the controller issues one stream of P tokens. P is K+7 rounded up to a multiple of 4. A tile is K streams, so it takes K·P cycles.</div>
+
+  <svg width="640" height="150" viewBox="0 0 640 150">
+    <g font-family="Space Mono" font-size="8" fill="#16181d">
+      <text x="0" y="14" font-weight="bold" fill="#0938DD">K = 3   (P = 12)</text>
+      <!-- 12 boxes, w 36, x0 120 -->
+      <g fill="none" stroke="#0938DD" stroke-width="1.5">
+        <rect x="120" y="2" width="34" height="18"/><rect x="156" y="2" width="34" height="18"/><rect x="192" y="2" width="34" height="18"/><rect x="228" y="2" width="34" height="18"/><rect x="264" y="2" width="34" height="18"/><rect x="300" y="2" width="34" height="18"/><rect x="336" y="2" width="34" height="18"/>
+        <rect x="480" y="2" width="34" height="18" stroke-dasharray="3 2"/><rect x="516" y="2" width="34" height="18" stroke-dasharray="3 2"/>
+      </g>
+      <rect x="372" y="2" width="34" height="18" fill="#0938DD"/><rect x="408" y="2" width="34" height="18" fill="#0938DD"/><rect x="444" y="2" width="34" height="18" fill="#0938DD"/>
+      <text x="137" y="14" text-anchor="middle">0</text><text x="173" y="14" text-anchor="middle">1</text><text x="209" y="14" text-anchor="middle">2</text><text x="245" y="14" text-anchor="middle">3</text><text x="281" y="14" text-anchor="middle">4</text><text x="317" y="14" text-anchor="middle">5</text><text x="353" y="14" text-anchor="middle">6</text>
+      <text x="389" y="14" text-anchor="middle" fill="#fff">v=0</text><text x="425" y="14" text-anchor="middle" fill="#fff">v=1</text><text x="461" y="14" text-anchor="middle" fill="#fff">v=2</text>
+      <text x="497" y="14" text-anchor="middle">pad</text><text x="533" y="14" text-anchor="middle">pad</text>
+      <text x="228" y="36" text-anchor="middle" fill="#0938DD">shift only: fill 7 pixels</text>
+      <text x="425" y="36" text-anchor="middle" fill="#0938DD">shift + MAC</text>
+      <text x="515" y="36" text-anchor="middle" fill="#0938DD">nothing</text>
+
+      <text x="0" y="74" font-weight="bold" fill="#0938DD">K = 16  (P = 24)</text>
+      <!-- proportional bar: 24 units of 20.5px from 120 -->
+      <rect x="120" y="62" width="143" height="18" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <rect x="263" y="62" width="328" height="18" fill="#0938DD"/>
+      <rect x="591" y="62" width="20" height="18" fill="none" stroke="#0938DD" stroke-width="1.5" stroke-dasharray="3 2"/>
+      <text x="191" y="74" text-anchor="middle">idx 0–6 fill</text>
+      <text x="427" y="74" text-anchor="middle" fill="#fff">idx 7–22: MAC v = 0 … 15</text>
+      <text x="601" y="96" text-anchor="middle">23</text>
+      <text x="0" y="118" fill="#16181d">token idx sees pixel column  c0 + idx  at PE(i,7);  MAC weight index  wi = u·K + (idx − 7)</text>
+      <text x="0" y="136" fill="#16181d">first = (u = 0, idx = 7)     last = (u = K−1, idx = K+6)     all streams start on a cycle ≡ 0 (mod 4)</text>
+    </g>
+  </svg>
+  <div class="figcap">FIG. 3 — ONE KERNEL-ROW STREAM. A TILE IS K STREAMS BACK TO BACK; THE NEXT TILE FOLLOWS WITH NO GAP</div>
+
+  <table class="data">
+    <tr><th>K</th><th>Stream P</th><th>Tile = K·P</th><th>Tiles (N = 64)</th><th>Compute cycles</th><th>Useful MAC share</th></tr>
+    <tr><td class="n">2</td><td class="n">12</td><td class="n">24</td><td class="n">8 × 8 = 64</td><td class="n">1,536</td><td class="n">16 %</td></tr>
+    <tr><td class="n">3</td><td class="n">12</td><td class="n">36</td><td class="n">8 × 8 = 64</td><td class="n">2,304</td><td class="n">23 %</td></tr>
+    <tr><td class="n">8</td><td class="n">16</td><td class="n">128</td><td class="n">8 × 8 = 64</td><td class="n">8,192</td><td class="n">40 %</td></tr>
+    <tr class="key"><td class="n">16</td><td class="n">24</td><td class="n">384</td><td class="n">7 × 7 = 49</td><td class="n">18,816</td><td class="n">51 %</td></tr>
+  </table>
+  <div class="body">Useful MAC share = real MACs ÷ (64 × compute cycles). For small K the fill dominates, but small-K jobs are limited by I/O anyway (1,027 input words for K = 3). For K = 16 the share is 67% (stream) × 77% (edge tiles).</div>
+
+  <h2>Why pad each stream to a multiple of 4?</h2>
+  <div class="body">Every stream starts on column c0 (a multiple of 8, so byte 0 of a word) and on a cycle that is a multiple of 4. So a feeder needs a new word only on token idx 0, 4, 8, …. Feeder i is i cycles late, so it reads only on cycles ≡ i (mod 4). <b>Two feeders read in the same cycle only if they are i and i+4</b>, and those two use different SRAM ports. No arbiter and no stalls: the memory is conflict-free by construction. The cost is up to 3 idle tokens per stream (1 at K = 16).</div>
+
+  <div class="callout">
+    <div class="clabel">CHECK IT YOURSELF</div>
+    <div class="body">K = 3, N = 64: 64 tiles × 36 = 2,304 compute cycles, plus 1,027 cycles of input and about 200 cycles of output tail ≈ 3,530. The sample design measures <b>3,543</b> cycles in simulation. For K = 16: 1,088 + 18,816 + tail ≈ 19,950; measured <b>19,956</b>.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">07</span></div>
+</div>
+
+<!-- ============================== 06 MEMORY ============================== -->
+<div class="page">
+  <div class="kicker">06 — MEMORY</div>
+  <h1>The memory plan</h1>
+  <div class="body">Macro area dwarfs the logic (roughly 0.19–0.28 mm² per macro), so the plan uses as few macros as the read bandwidth allows: four macros, 6 KB of the 8 KB budget.</div>
+
+  <svg width="640" height="190" viewBox="0 0 640 190">
+    <g font-family="Space Mono" font-size="8" fill="#16181d">
+      <!-- image bank 0 -->
+      <text x="0" y="12" font-weight="bold" fill="#0938DD">IMAGE RAM · 2 × sky130_sram_2kbyte_1rw1r_32x512_8</text>
+      <rect x="0" y="20" width="140" height="150" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <rect x="0" y="20" width="140" height="18" fill="#0938DD"/>
+      <text x="70" y="32" text-anchor="middle" fill="#fff">row 0 · words 0–15</text>
+      <text x="70" y="52" text-anchor="middle">row 2 · words 16–31</text>
+      <text x="70" y="68" text-anchor="middle">row 4 · …</text>
+      <text x="70" y="160" text-anchor="middle">row 62 · words 496–511</text>
+      <text x="70" y="184" text-anchor="middle" fill="#0938DD">BANK 0 · EVEN ROWS</text>
+      <rect x="160" y="20" width="140" height="150" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="230" y="32" text-anchor="middle">row 1 · words 0–15</text>
+      <text x="230" y="52" text-anchor="middle">row 3 · words 16–31</text>
+      <text x="230" y="68" text-anchor="middle">row 5 · …</text>
+      <text x="230" y="160" text-anchor="middle">row 63 · words 496–511</text>
+      <text x="230" y="184" text-anchor="middle" fill="#0938DD">BANK 1 · ODD ROWS</text>
+      <!-- out ram -->
+      <text x="340" y="12" font-weight="bold" fill="#0938DD">OUT RAM · 2 × sky130_sram_1kbyte_1rw1r_32x256_8</text>
+      <rect x="340" y="20" width="130" height="150" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <rect x="340" y="20" width="130" height="75" fill="#0938DD"/>
+      <text x="405" y="52" text-anchor="middle" fill="#fff">addr 0–127</text>
+      <text x="405" y="64" text-anchor="middle" fill="#fff">output buffer</text>
+      <text x="405" y="76" text-anchor="middle" fill="#fff">(even words)</text>
+      <rect x="340" y="95" width="130" height="19" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="405" y="108" text-anchor="middle">128–159 · kernel</text>
+      <text x="405" y="140" text-anchor="middle" fill="#8b8e97">160–255 free</text>
+      <text x="405" y="184" text-anchor="middle" fill="#0938DD">BANK 0 · EVEN WORDS</text>
+      <rect x="490" y="20" width="130" height="150" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <rect x="490" y="20" width="130" height="75" fill="#0938DD"/>
+      <text x="555" y="52" text-anchor="middle" fill="#fff">addr 0–127</text>
+      <text x="555" y="64" text-anchor="middle" fill="#fff">output buffer</text>
+      <text x="555" y="76" text-anchor="middle" fill="#fff">(odd words)</text>
+      <rect x="490" y="95" width="130" height="19" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="555" y="108" text-anchor="middle">128–159 · kernel</text>
+      <text x="555" y="140" text-anchor="middle" fill="#8b8e97">160–255 free</text>
+      <text x="555" y="184" text-anchor="middle" fill="#0938DD">BANK 1 · ODD WORDS</text>
+    </g>
+  </svg>
+  <div class="figcap">FIG. 4 — WHERE EVERY BYTE LIVES</div>
+
+  <table class="data">
+    <tr><th style="width: 14%;">Store</th><th style="width: 31%;">Address of …</th><th>Ports</th><th style="width: 15%;">Size · area</th></tr>
+    <tr><td>Image</td><td class="c">pixel (R,C):<br>bank R mod 2<br>addr (R/2)·16 + C/4<br>byte C mod 4</td><td>Port 0: image writes while loading, feeders 0–3 while computing. Port 1: feeders 4–7.</td><td class="n">4 KB · 0.56 mm²</td></tr>
+    <tr><td>Output buffer</td><td class="c">output word w:<br>bank w mod 2<br>addr (w mod 256)/2</td><td>Port 0: writer (2 words per cycle, one per bank). Port 1: output side.</td><td class="n" rowspan="2">2 KB · 0.38 mm²</td></tr>
+    <tr><td>Kernel</td><td class="c">kernel word k:<br>bank k mod 2<br>addr 128 + k/2</td><td>Port 0: kernel load. Port 1: weight feeder (has priority over the output side).</td></tr>
+    <tr class="key"><td>Total</td><td colspan="2">4 macros, 6 KB of 8 KB. Everything else is the working set in flip-flops.</td><td class="n">≈ 0.94 mm²</td></tr>
+  </table>
+
+  <h2>Bandwidth check</h2>
+  <div class="body">During a stream the 8 feeders take 8 pixels per cycle in total, which is 2 words per cycle on average. Two banks × two ports give 4 reads per cycle, so there is room to spare. <b>Bank conflicts are the real risk, not bandwidth</b>: page 07 explains how the 4-cycle rhythm removes them. Why rows alternate between banks: rows i and i+4 always fall in the same bank, and they are exactly the feeders that read in the same cycle, so they get the two ports of that bank.</div>
+
+  <div class="callout">
+    <div class="clabel">THE SRAM QUIRK THAT SHAPES EVERY READER</div>
+    <div class="body">In the PDK model a read issued in cycle t (inputs sampled on the edge after t) drives <span class="c">dout</span> in the middle of t+1, and <span class="c">dout</span> turns to X 1 ns after the next edge. So every reader in this design is a 3-stage pipeline: <b>S0</b> issue the read, <b>S1</b> catch <span class="c">dout</span> in a register on the edge, <b>S2</b> use it. The feeders and the weight feeder all follow this pattern.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">08</span></div>
+</div>
+
+<!-- ============================== 07 INPUT SIDE ============================== -->
+<div class="page">
+  <div class="kicker">07 — INPUT SIDE</div>
+  <h1>The row realigner</h1>
+  <div class="body">The image arrives packed <b>continuously</b>: pixel p = R·N + C sits in word p/4. When N is not a multiple of 4, one word holds the end of a row and the start of the next. The feeders want every row to <b>start on a word</b> (so a stream always begins at byte 0), so each row is written to its own 16-word slot.</div>
+  <div class="body">The realigner keeps up to 3 bytes of the current row that do not fill a word yet (<span class="c">hold</span>, with <span class="c">held = C mod 4</span>). Each new word is shifted up by <span class="c">held</span> bytes and joined to them. Bytes 0–3 form one row-aligned word to write; what is left becomes the new <span class="c">hold</span>.</div>
+
+  <h2>Worked example: N = 17 (row 0 = p0 … p16, row 1 = p17 … p33)</h2>
+  <table class="data">
+    <tr><th style="width: 15%;">Word in</th><th style="width: 23%;">Pixels</th><th>Action</th></tr>
+    <tr><td class="c">0 – 3</td><td>p0 … p15</td><td>Row 0, words 0–3, full writes (held = 0).</td></tr>
+    <tr><td class="c">4</td><td>p16 p17 p18 p19</td><td>Only p16 is row 0 (column 16): write it alone, mask 0001, at row 0 word 4 (bank 0). p17–p19 start row 1: hold them (held = 3).</td></tr>
+    <tr><td class="c">5</td><td>p20 p21 p22 p23</td><td>combined = [p17 p18 p19 p20 | p21 p22 p23] → write [p17 … p20] at row 1 word 0 (bank 1); hold p21–p23.</td></tr>
+    <tr><td class="c">6, 7</td><td>p24 … p31</td><td>Same pattern: write [p21 … p24], then [p25 … p28]; hold p29–p31.</td></tr>
+    <tr class="key"><td class="c">8</td><td>p32 p33 p34 p35</td><td>Row 1 ends at p33. Row 1 bytes = 3 held + 2 new = 5: <b>two words for the same bank</b>. Write [p29 … p32] now; write the tail [p33] (mask 0001) <b>next cycle</b>. p34 p35 start row 2 (held = 2).</td></tr>
+    <tr><td class="c">9</td><td>p36 … p39</td><td>Row 2 is in bank 0 while the pending tail of row 1 goes to bank 1: <b>both writes in the same cycle, no stall</b>.</td></tr>
+  </table>
+
+  <div class="steps">
+    <div class="step"><div class="num">01</div><div class="st"><div class="t">At most one deferred write</div><div class="d">A row is ≥ 16 pixels (≥ 4 words), so a new tail can never appear while one is still pending.</div></div></div>
+    <div class="step"><div class="num">02</div><div class="st"><div class="t">Drop the padding</div><div class="d">The last image word may carry zero padding bytes after pixel N²−1. Once the last row is complete, the rest is ignored. Otherwise it would be written into row N, which may be the slot of row 0.</div></div></div>
+    <div class="step"><div class="num">03</div><div class="st"><div class="t">Clear <span class="c">hold</span> at every job start</div><div class="d">The new word is OR-ed with <span class="c">hold</span>. In the first draft <span class="c">hold</span> had no reset: the first job of every test came out with X bytes, while later jobs passed because the register held old valid data. Found by the public tests, fixed with one line.</div></div></div>
+  </div>
+
+  <div class="callout">
+    <div class="clabel">THE KERNEL NEEDS NONE OF THIS</div>
+    <div class="body">Kernel words go into the kernel area exactly as they arrive (word k → bank k mod 2, address 128 + k/2). The weight feeder reads weights in index order u·K + v, which is exactly the packing order. The image always starts on a new word, so the input side just counts ⌈K²/4⌉ words and switches.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">09</span></div>
+</div>
+
+<!-- ============================== 08 OUTPUT PATH ============================== -->
+<div class="page">
+  <div class="kicker">08 — OUTPUT PATH</div>
+  <h1>Drain, rescale, write, send</h1>
+
+  <h2>1 · Rescale: the output rule in hardware</h2>
+  <div class="body">Round-to-nearest with halves going up equals floor((acc·M + 2^(s−1)) / 2^s) for s ≥ 1, and acc·M for s = 0. So the hardware is one multiplier, one adder, one shifter and a clamp, split into 2 pipeline stages. There are 8 of them, one per column.</div>
+  <table class="data">
+    <tr><th>Quantity</th><th>Largest value</th><th>Width</th></tr>
+    <tr><td>acc (K = 16, all 255)</td><td class="n">256 × 255 × 255 = 16,646,400</td><td class="n">24 bits</td></tr>
+    <tr><td>acc · M</td><td class="n">&lt; 2^24 · 2^8 = 2^32</td><td class="n">32 bits</td></tr>
+    <tr><td>acc · M + 2^(s−1)  (s = 31)</td><td class="n">&lt; 2^32 + 2^30</td><td class="n">33 bits</td></tr>
+  </table>
+  <div class="body">Example (handout): acc = 1,000, M = 77, s = 9 → 77,000 + 256 = 77,256 → ≫ 9 = 150. And acc = 6, M = 3, s = 2 → 18 + 2 = 20 → ≫ 2 = 5 (the exact half rounds up).</div>
+
+  <h2>2 · Write: each tile row at its final position</h2>
+  <div class="body">The buffer keeps pixels in their final stream order, q = r·Wout + c (Wout = N − K + 1). A tile row is 8 consecutive q values, so it touches at most 3 words, and the macro's byte mask writes only its own bytes. Neighbouring tiles never overwrite each other. Words alternate banks, so words w0 and w0+1 go out together and w0+2 the next cycle: <b>2 cycles per tile row</b>, the same rate at which rows arrive.</div>
+  <div class="code"><span class="cm">// q = 4·w0 + 2 :   pixels p0..p7 of one tile row</span>
+word w0   : [ .  .  p0 p1 ]   mask 1100   bank w0 mod 2       <span class="cm">cycle A</span>
+word w0+1 : [ p2 p3 p4 p5 ]   mask 1111   the other bank      <span class="cm">cycle A</span>
+word w0+2 : [ p6 p7 .  .  ]   mask 0011   bank w0 mod 2       <span class="cm">cycle B</span></div>
+
+  <h2>3 · Circular buffer and flow control</h2>
+  <div class="body">The buffer holds 256 words = 1,024 pixels, which is two bands of 8 output rows (≤ 504 pixels each). Before starting a band, the controller checks <span class="c">band_end_q ≤ pixels_sent + 1024</span>. So band b is computed while band b−1 is streaming out, and a long <span class="c">out_ready</span> stall pauses the array instead of losing data. After the last row of a band, <span class="c">words_ready</span> moves up to ⌊band_end_q / 4⌋. A word straddling two bands waits for the next one.</div>
+
+  <h2>4 · Send: in order, held under back pressure</h2>
+  <div class="body">The output side reads word n only when it is complete and the output register will be free, so one read is in flight and one word goes out every 2 cycles. That is enough, because outputs stream while the array works on the next band. <span class="c">out_data</span> and <span class="c">out_valid</span> stay unchanged until the word is taken. Unused bytes of the job's last word are forced to 0, as the handout requires. <span class="c">done</span> rises the cycle after the last transfer.</div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">10</span></div>
+</div>
+
+<!-- ============================== 09 CONTROLLER ============================== -->
+<div class="page">
+  <div class="kicker">09 — CONTROL</div>
+  <h1>The controller: two layers</h1>
+  <div class="body">As the handout suggests, control is split. A <b>small FSM</b> tracks the job phase, and <b>bits that travel with the data</b> (tokens, valid bits) move it. The FSM never has to know what each PE is doing.</div>
+
+  <svg width="640" height="120" viewBox="0 0 640 120">
+    <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0938DD"/></marker></defs>
+    <g font-family="Space Mono" font-size="8" text-anchor="middle">
+      <ellipse cx="40" cy="40" rx="36" ry="20" fill="#0938DD"/><text x="40" y="43" fill="#fff" font-weight="bold">IDLE</text>
+      <ellipse cx="145" cy="40" rx="46" ry="20" fill="none" stroke="#0938DD" stroke-width="1.5"/><text x="145" y="38" fill="#0938DD" font-weight="bold">LOAD</text><text x="145" y="48" fill="#0938DD" font-weight="bold">KERNEL</text>
+      <ellipse cx="260" cy="40" rx="46" ry="20" fill="none" stroke="#0938DD" stroke-width="1.5"/><text x="260" y="38" fill="#0938DD" font-weight="bold">LOAD</text><text x="260" y="48" fill="#0938DD" font-weight="bold">IMAGE</text>
+      <ellipse cx="375" cy="40" rx="46" ry="20" fill="none" stroke="#0938DD" stroke-width="1.5"/><text x="375" y="43" fill="#0938DD" font-weight="bold">COMPUTE</text>
+      <ellipse cx="490" cy="40" rx="46" ry="20" fill="none" stroke="#0938DD" stroke-width="1.5"/><text x="490" y="43" fill="#0938DD" font-weight="bold">FINISH</text>
+      <ellipse cx="595" cy="40" rx="36" ry="20" fill="none" stroke="#0938DD" stroke-width="1.5"/><text x="595" y="43" fill="#0938DD" font-weight="bold">DONE</text>
+      <g fill="#16181d" font-size="7.2">
+        <text x="92" y="16">start·ready</text>
+        <text x="202" y="16">⌈K²/4⌉ words</text>
+        <text x="318" y="16">image written</text>
+        <text x="432" y="16">last command</text>
+        <text x="545" y="16">last word sent</text>
+        <text x="320" y="104">1 cycle (done = 1), then back to IDLE (ready = 1 again)</text>
+      </g>
+    </g>
+    <g stroke="#0938DD" stroke-width="1.5" fill="none">
+      <path d="M 77 40 L 97 40" marker-end="url(#ah3)"/>
+      <path d="M 192 40 L 212 40" marker-end="url(#ah3)"/>
+      <path d="M 307 40 L 327 40" marker-end="url(#ah3)"/>
+      <path d="M 422 40 L 442 40" marker-end="url(#ah3)"/>
+      <path d="M 537 40 L 557 40" marker-end="url(#ah3)"/>
+      <path d="M 595 61 Q 595 90 320 90 Q 40 90 40 63" marker-end="url(#ah3)"/>
+    </g>
+  </svg>
+  <div class="figcap">FIG. 5 — JOB PHASES. READY = 1 ONLY IN IDLE (BASE DESIGN); DONE = 1 ONLY IN DONE</div>
+
+  <h2>The sequencer: four loops, one command per cycle</h2>
+  <div class="code"><span class="cm">for band  r0 = 0, 8, 16 … &lt; Wout       // wait here until the output buffer has room</span>
+  <span class="cm">for tile c0 = 0, 8, 16 … &lt; Wout</span>
+    <span class="cm">for kernel row u = 0 … K−1</span>
+      <span class="cm">for idx = 0 … P−1</span>
+        shift = idx &lt; K+7          mac   = 7 ≤ idx &lt; K+7
+        first = mac & u==0 & idx==7      last = mac & u==K−1 & idx==K+6
+        row   = r0 + u   (feeder i adds i)      col = c0 + idx      wi = u·K + (idx−7)</div>
+
+  <div class="body">Each command passes through two registers in the weight feeder (S1, S2) and comes out as a token. Pixel feeder i receives the same command i cycles later, through a chain of registers from feeder to feeder. When a tile's <span class="c">last</span> command goes out, the controller also records the tile (r0, c0, last-in-band, last-band) for the output writer. The next tile is ≥ 24 cycles later and the writer is done with the previous tile after about 21, so one register is enough.</div>
+
+  <h2>Rules the testbench checks, and how they are met</h2>
+  <table class="data">
+    <tr><th style="width: 40%;">Rule</th><th>In the sample design</th></tr>
+    <tr><td>During reset: ready, done, in_ready, out_valid = 0</td><td><span class="c">ready</span> is a register reset to 0 and set from <span class="c">next_state == IDLE</span>. The others come from registers that reset to 0.</td></tr>
+    <tr><td>Config sampled on the accepting edge only</td><td><span class="c">job_accept = IDLE & ready & start</span> loads N, K, M, s. The inputs may change afterwards.</td></tr>
+    <tr><td>done: one cycle, after the last output word</td><td>FINISH waits for <span class="c">all_sent</span> (counted on transfers), then DONE lasts exactly one cycle.</td></tr>
+    <tr><td>Jobs back to back, nothing carried over</td><td>Every counter clears on <span class="c">job_accept</span>. Accumulators restart on <span class="c">first</span>. The realigner's <span class="c">hold</span> clears too (see page 09).</td></tr>
+  </table>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">11</span></div>
+</div>
+
+<!-- ============================== 10 RESULTS ============================== -->
+<div class="page">
+  <div class="kicker">10 — RESULTS</div>
+  <h1>Measured results and the budget</h1>
+  <div class="body">The sample design was simulated with the kit's own testbench, the PDK SRAM models and <span class="c">check.py</span> (RTL simulation in Icarus). <b>All 6 public tests pass</b>, and so do 3 extra tests made with <span class="c">gold.py</span> (odd N, K = 2 and 16, clamping at 255, s = 31, ramp/ones/max data, heavy stalls on both streams, start delays). No LibreLane flow and no gate-level simulation were run.</div>
+
+  <svg width="640" height="138" viewBox="0 0 640 138">
+    <g font-family="Space Mono" font-size="8.5">
+      <line x1="150" y1="4" x2="150" y2="118" stroke="#0938DD" stroke-width="1" stroke-dasharray="1 3"/>
+      <line x1="303" y1="4" x2="303" y2="118" stroke="#0938DD" stroke-width="1" stroke-dasharray="1 3"/>
+      <line x1="456" y1="4" x2="456" y2="118" stroke="#0938DD" stroke-width="1" stroke-dasharray="1 3"/>
+      <text x="150" y="132" fill="#8b8e97" text-anchor="middle" font-size="7.5">0</text>
+      <text x="303" y="132" fill="#8b8e97" text-anchor="middle" font-size="7.5">10k</text>
+      <text x="456" y="132" fill="#8b8e97" text-anchor="middle" font-size="7.5">20k</text>
+      <text x="0" y="16" fill="#16181d">K=16 · sample</text>
+      <rect x="150" y="5" width="305" height="15" fill="#0938DD"/>
+      <text x="462" y="17" fill="#0938DD" font-weight="bold">19,956</text>
+      <text x="0" y="44" fill="#16181d">K=16 · MAC floor</text>
+      <rect x="150" y="33" width="147" height="15" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="310" y="45" fill="#16181d">9,604</text>
+      <text x="0" y="72" fill="#16181d">K=3 · sample</text>
+      <rect x="150" y="61" width="54" height="15" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="211" y="73" fill="#16181d">3,543</text>
+      <text x="0" y="100" fill="#16181d">K=3 · input floor</text>
+      <rect x="150" y="89" width="16" height="15" fill="none" stroke="#0938DD" stroke-width="1.5"/>
+      <text x="172" y="101" fill="#16181d">1,027 (words in)</text>
+    </g>
+  </svg>
+  <div class="figcap">FIG. 6 — REFERENCE WORKLOAD: 23,499 CYCLES MEASURED. THE K = 16 JOB IS 85% OF IT</div>
+
+  <table class="data">
+    <tr><th>Public test</th><th>Jobs (N, K)</th><th>Cycles per job</th><th>Result</th></tr>
+    <tr><td class="c">p1 / p2 / p3</td><td>(16,3) · (20,4) · (32,13)</td><td class="n">279 · 572 · 2,707</td><td>PASS</td></tr>
+    <tr><td class="c">p4</td><td>(16,2) (40,7) (16,3) back to back</td><td class="n">254 · 3,272 · 279</td><td>PASS</td></tr>
+    <tr><td class="c">p5</td><td>(24,5) with stalls on both streams</td><td class="n">1,283</td><td>PASS</td></tr>
+    <tr class="key"><td class="c">p6</td><td>(64,3) (64,16) = reference workload</td><td class="n">3,543 · 19,956</td><td>PASS</td></tr>
+  </table>
+
+  <h2>Flip-flop and area budget (estimates)</h2>
+  <table class="data">
+    <tr><th>Block</th><th>What it stores</th><th>Flip-flops</th></tr>
+    <tr><td>PE × 64</td><td>pixel 8, weight 8, 4 token bits, acc 24, res 24 + valid 1 = 69 each</td><td class="n">≈ 4,420</td></tr>
+    <tr><td>Pixel feeders × 8</td><td>word 32, command copy for the next row 15, pipeline 6</td><td class="n">≈ 420</td></tr>
+    <tr><td>Rescalers × 8</td><td>product 32, pixel 8, valid 2</td><td class="n">≈ 340</td></tr>
+    <tr><td>Controller</td><td>state, config 25, loop counters, command, tile info</td><td class="n">≈ 110</td></tr>
+    <tr><td>Input / writer / output side / weight feeder</td><td>counters, hold 24, pending writes, output word 32, kernel word 32</td><td class="n">≈ 280</td></tr>
+    <tr class="key"><td>Total</td><td>take the real numbers from the synthesis report for the design document</td><td class="n">≈ 5,600</td></tr>
+  </table>
+  <div class="body"><b>Area guess:</b> macros ≈ 0.94 mm² (from the handout's macro table) plus logic, likely a few tenths of a mm². <b>The macros are the biggest area item</b>, which is why the plan uses 2 KB image macros (2 × 0.28 mm²) rather than four 1 KB ones (4 × 0.19 mm²), and keeps the kernel inside the output RAM instead of a fifth macro. Measure everything from <span class="c">final/metrics.json</span>; these are estimates, not flow results.</div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">12</span></div>
+</div>
+
+<!-- ============================== 11 OPTIMISE NEXT ============================== -->
+<div class="page">
+  <div class="kicker">11 — NEXT STEPS</div>
+  <h1>What to optimise next</h1>
+  <div class="body">The sample is a <b>clean baseline</b>: correct, simple, explainable. Get your own version to this point first: a clean flow plus correctness is what unlocks the PPA marks at all. Then spend effort where the cycles are. The estimates below come from the cycle math on page 07; they have not been built or measured.</div>
+
+  <table class="data">
+    <tr><th style="width: 25%;">Upgrade</th><th>Idea</th><th style="width: 17%;">Gain (est.)</th><th style="width: 13%;">Effort</th></tr>
+    <tr class="key"><td>Serpentine sweeps</td><td>Alternate the sweep direction for each kernel row (left, then right). At the end of a sweep, row i+1 already holds the pixels row i needs next, so <b>shift pixels up one row</b> (with a one-cycle bubble against the skew) instead of refilling 7 pixels. Row 7 gets a new 8-pixel segment from a staging register at the bottom edge.</td><td>K = 16 tile 384 → ≈ 280 cycles: ≈ −5,000 on the workload (−22%)</td><td>High: feeders on both edges, reads no longer phase-locked</td></tr>
+    <tr><td>Overlap compute with input</td><td>Band 0 needs only image rows 0 … K+6. Start computing as soon as they are in, and let the input run ahead (it fills rows ~16 cycles each).</td><td>K = 3: ≈ −900 cycles; K = 16: ≈ −1,000</td><td>Medium: port 0 shared between writes and feeders 0–3</td></tr>
+    <tr><td>Drop the stream padding</td><td>Keep one extra word per feeder, so reads need not follow the 4-cycle rhythm. P becomes K+7 exactly.</td><td>K = 16: −4%, K = 3: −17% of compute</td><td>Medium: needs an arbiter or a fixed time-slot read schedule</td></tr>
+    <tr><td>Full-speed output side</td><td>Two output registers, so one word can go out every cycle.</td><td>small (only the final tail)</td><td>Low</td></tr>
+    <tr><td>Shorter clock period</td><td>Find the critical path in the timing report: likely the PE's 8×8 multiply plus 24-bit add, or the address adders. Retime or add a pipeline stage there.</td><td>time ∝ period</td><td>Depends on the path</td></tr>
+    <tr><td>Bonus: overlapped jobs</td><td>Raise ready during FINISH. The next kernel can go to a second kernel area (out RAM addresses 160+ are free), with a second set of config registers.</td><td>up to +3 marks</td><td>Only after a clean base design</td></tr>
+  </table>
+
+  <h2>Energy is power × time</h2>
+  <div class="body">Fewer cycles usually saves energy too, because static and clock power are paid every cycle. Cheap power savings: no reset on data registers (the sample resets only control bits), and do not toggle SRAM chip selects when a port is idle (the wrappers already keep csb high).</div>
+
+  <div class="callout">
+    <div class="clabel">A RULE OF THUMB FOR THE DISCUSSION</div>
+    <div class="body">Every choice in your design document should come with a number: cycles saved, mm² added, flip-flops added. "Serpentine saves about 104 cycles per K = 16 tile × 49 tiles ≈ 5,100 cycles, for about 64 extra flip-flops and two-sided feeders" is the kind of sentence that earns the Discussion & Analysis marks.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">13</span></div>
+</div>
+
+<!-- ============================== 12 THE CODE ============================== -->
+<div class="page">
+  <div class="kicker">12 — THE SAMPLE CODE</div>
+  <h1>Reading the sample code</h1>
+  <div class="body">The files are in <span class="c">illustration/rtl/</span>: Verilog-2005, one block per file, each with a header that explains its role, its timing and its bit widths. The kit's own stub in <span class="c">rtl/</span> was not touched. Suggested reading order, small pieces first, following the handout's build order:</div>
+
+  <div class="steps">
+    <div class="step"><div class="num">01</div><div class="st"><div class="t">pe.v → pe_array.v</div><div class="d">The MAC, the token, the pixel shift, the result chain, then how 64 of them connect (generate loops, flattened buses).</div></div></div>
+    <div class="step"><div class="num">02</div><div class="st"><div class="t">rescale.v</div><div class="d">The output rule with exact widths. Test it alone against <span class="c">gold.rescale()</span> for random acc, M, s.</div></div></div>
+    <div class="step"><div class="num">03</div><div class="st"><div class="t">controller.v</div><div class="d">The FSM and the four loops: where every token comes from.</div></div></div>
+    <div class="step"><div class="num">04</div><div class="st"><div class="t">weight_feeder.v → pixel_feeder.v</div><div class="d">The S0/S1/S2 read pattern, the command chain that creates the skew, the mod-4 argument.</div></div></div>
+    <div class="step"><div class="num">05</div><div class="st"><div class="t">input_side.v → image_ram.v</div><div class="d">The realigner (follow the N = 17 example) and how requests reach banks and ports.</div></div></div>
+    <div class="step"><div class="num">06</div><div class="st"><div class="t">output_writer.v → out_ram.v → output_side.v</div><div class="d">Byte placement with a 96-bit shift, the circular buffer, the valid/ready output.</div></div></div>
+    <div class="step"><div class="num">07</div><div class="st"><div class="t">conv_accel.v</div><div class="d">Only wiring: a map of everything above.</div></div></div>
+  </div>
+
+  <h2>Running it with the kit (from the repository root)</h2>
+  <div class="code">PDK=$(ls -d ~/.ciel/ciel/sky130/versions/*/sky130A | head -1)
+MACROS="$PDK/libs.ref/sky130_sram_macros/verilog/*.v"
+iverilog -g2005 -s tb_conv_accel -o sim.vvp -c illustration/rtl/files.f tb/tb_conv_accel.v $MACROS
+for t in tests/public/*.in; do vvp -n sim.vvp +test=${t%.in}; done | grep -Ev " (Reading|Writing) "
+python3 scripts/check.py tests/public</div>
+  <div class="body">The SRAM models print a line for every access, which makes N = 64 tests slow (about 7 minutes for p6). To silence them for long runs, set their <span class="c">VERBOSE</span> parameter to 0 with <span class="c">defparam</span> in a small simulation-only file.</div>
+
+  <div class="callout">
+    <div class="clabel">USE IT TO LEARN, NOT TO SUBMIT</div>
+    <div class="body">The handout allows AI tools for learning, and makes each team responsible for every line it submits and able to explain it in the discussion. Treat this code as a worked example: build your own blocks in the handout's order, test each against the gold model, and compare with the sample when stuck.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">14</span></div>
+</div>
+
+<!-- ============================== 13 RTL TO GDS ============================== -->
+<div class="page">
+  <div class="kicker">13 — PHYSICAL DESIGN</div>
+  <h1>From RTL to GDS</h1>
+  <div class="body">Bring up the flow <b>early</b>, with the macros placed, even while the RTL is unfinished. The handout gives two numbers that matter here: <b>no clean flow means 0 PPA marks</b>, and correctness is judged on the <b>final netlist</b>, not on your RTL. An example config is in <span class="c">illustration/config/config.json</span> (illustrative, not run).</div>
+
+  <div class="steps">
+    <div class="step"><div class="num">01</div><div class="st"><div class="t">Fix the macro .lib files (required)</div><div class="d">Copy each <span class="c">*_TT_1p8V_25C.lib</span> you use into <span class="c">config/lib/</span> and change max_transition on addr0, addr1 and wmask0 from 0.04 to 0.5. Otherwise the flow stops with RSZ-0090. In the design document, note that timing tables stop at 0.04 ns, so slower edges are extrapolated.</div></div></div>
+    <div class="step"><div class="num">02</div><div class="st"><div class="t">Declare the macros</div><div class="d">In <span class="c">MACROS</span>: gds, lef and vh from <span class="c">pdk_dir::</span>, lib from your fixed copies (<span class="c">dir::</span>), and one instance per macro with a location and orientation. Power: <span class="c">PDN_MACRO_CONNECTIONS</span>, for example "u_img.u_bank0 VPWR VGND vccd1 vssd1". Check the instance names after synthesis. Relative paths only.</div></div></div>
+    <div class="step"><div class="num">03</div><div class="st"><div class="t">Floorplan by data flow</div><div class="d">Image macros near the right edge of the array (feeders), output macros near the top edge (rescalers and writer). Leave routing channels between macros, and keep their pins facing the logic.</div></div></div>
+    <div class="step"><div class="num">04</div><div class="st"><div class="t">Clock: start relaxed, then tighten</div><div class="d">Start around 25 ns. The score uses CLOCK_PERIOD − worst setup slack (typical corner), so a period with positive slack is wasted time: tighten until the slack is near 0.</div></div></div>
+    <div class="step"><div class="num">05</div><div class="st"><div class="t">Every check runs</div><div class="d">DRC (Magic and KLayout), LVS, antenna and XOR. Any waiver needs a written reason with evidence in the design document.</div></div></div>
+    <div class="step"><div class="num">06</div><div class="st"><div class="t">Gate-level simulation of final/</div><div class="d">Run the kit's GLS command on <span class="c">final/nl/conv_accel.nl.v</span> with every test, yours included. Watch for X: registers without reset are fine only if control bits keep their X out of real results, as in the sample.</div></div></div>
+  </div>
+
+  <div class="callout">
+    <div class="clabel">THINGS THAT BITE LATE</div>
+    <div class="body">An absolute path in config.json (−1 Quality mark each). A <span class="c">final/</span> folder that does not come from the submitted RTL and config. Forgetting to copy the fixed .lib files into the repository. And synthesis optimising away logic it thinks is unused: check the per-block flip-flop counts in the synthesis report against the table on page 12.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">15</span></div>
+</div>
+
+<!-- ============================== 14 PLAN ============================== -->
+<div class="page">
+  <div class="kicker">14 — PLAN</div>
+  <h1>Plan to 20 December</h1>
+  <div class="body">Today is 28 November: about three weeks. Team registration and TA access were due on 23 November, so check that they are done. Commit to the team repository as you go.</div>
+
+  <div class="timeline">
+    <div class="tl"><div class="when">28 NOV – 4 DEC · BLOCKS</div><div class="what">PE + array checked against a Python model of a single tile. Rescaler checked against <span class="c">gold.rescale</span> over thousands of random (acc, M, s). Input realigner checked for odd N. <b>Flow skeleton:</b> the 4 macros placed, .lib fix applied, a trivial top through LibreLane.</div></div>
+    <div class="tl"><div class="when">5 – 10 DEC · SYSTEM</div><div class="what">Feeders, memories, controller, output path. All public tests pass, then your own gold tests: N = 16…64 (odd and even), K = 2…16, M and s at the extremes, stalls, back-to-back jobs.</div></div>
+    <div class="tl"><div class="when">11 – 15 DEC · FLOW</div><div class="what">Full RTL-to-GDS clean run. Gate-level simulation of final/ on all tests. Tighten the clock until the slack is near 0. Record PPA.</div></div>
+    <div class="tl"><div class="when">16 – 18 DEC · IMPROVE (OPTIONAL)</div><div class="what">One upgrade from page 13 if time allows, on a branch. Merge only if the flow stays clean and every test still passes. Otherwise keep the baseline.</div></div>
+    <div class="tl"><div class="when">19 – 20 DEC · SUBMIT</div><div class="what">docs/design.md with numbers, flip-flop table, macros, waivers, .lib note, PPA and who did what. Zip T##.zip in the required layout by 23:59 on 20 Dec. The discussion is on 21 Dec.</div></div>
+  </div>
+
+  <h2>Team split (4 people) — everyone must still explain everything</h2>
+  <table class="data">
+    <tr><th style="width: 22%;">Member</th><th>Owns</th><th style="width: 30%;">Also reviews</th></tr>
+    <tr><td>A · compute</td><td>pe.v, pe_array.v, rescale.v, their unit tests</td><td>controller timing (tokens)</td></tr>
+    <tr><td>B · memory</td><td>input_side, image/out RAM wrappers, feeders</td><td>output writer byte masks</td></tr>
+    <tr><td>C · control &amp; verification</td><td>controller, output side, gold-model test suite, regressions</td><td>everything that changes</td></tr>
+    <tr><td>D · flow &amp; document</td><td>config.json, .lib fix, floorplan, GLS, PPA, design.md</td><td>flip-flop counts vs RTL</td></tr>
+  </table>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">16</span></div>
+</div>
+
+<!-- ============================== 14b DISCUSSION PREP ============================== -->
+<div class="page">
+  <div class="kicker">14 — DISCUSSION PREP</div>
+  <h1>Questions to rehearse</h1>
+  <div class="body">Any member may be asked about any part. Each of these has a one-paragraph answer in this document; practise saying it with the numbers.</div>
+
+  <div class="todo">
+    <div class="ti">Why output-stationary and not weight-stationary? <span class="note">(7.2 KB of partial sums at K = 16 plus a 4 KB image is more than 8 KB)</span></div>
+    <div class="ti">Why can't you just use im2col and a TPU-style matrix multiply? <span class="note">(one kernel → matrix × vector → one busy column)</span></div>
+    <div class="ti">Where does the skew come from, and why doesn't it break the pixel shift? <span class="note">(tokens enter row i at cycle t+i; shifts stay within a row)</span></div>
+    <div class="ti">Walk through one K = 3 stream token by token. <span class="note">(7 fill, 3 MAC, 2 pad; PE(i,j) holds column c0+j+idx−7)</span></div>
+    <div class="ti">Why pad streams to a multiple of 4, and what would you do instead? <span class="note">(feeders i, i+4 are the only same-cycle readers; prefetch word to remove)</span></div>
+    <div class="ti">Why are rows stored word-aligned, and what happens when N = 17? <span class="note">(realigner, deferred tail to the other bank)</span></div>
+    <div class="ti">Why do results leave every 2 cycles, and why is that fast enough? <span class="note">(counter-flow against the skew; 15 cycles &lt; 24-cycle tile)</span></div>
+    <div class="ti">How many bits does acc need, and why is the rounding sum 33 bits?</div>
+    <div class="ti">What happens if out_ready stays 0 for 10,000 cycles? <span class="note">(output register holds; buffer fills; the controller stops at the next band)</span></div>
+    <div class="ti">Why is the SRAM output caught in a register on the very next edge? <span class="note">(PDK model: dout → X 1 ns after the following edge)</span></div>
+    <div class="ti">Where do your 23,499 cycles go, and which upgrade would you build first?</div>
+    <div class="ti">What did the .lib fix change and what is its side effect? <span class="note">(max_transition 0.04 → 0.5; extrapolated timing)</span></div>
+    <div class="ti">Which flip-flops are not reset, and why is that safe in gate-level simulation?</div>
+    <div class="ti">What is your critical path and how would you shorten it?</div>
+  </div>
+
+  <div class="callout">
+    <div class="clabel">BEFORE THE DISCUSSION</div>
+    <div class="body">Have one person explain each block to the others without notes. Anything they cannot explain is a weak spot: go back to the header comment of that file and the matching page here.</div>
+  </div>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">17</span></div>
+</div>
+
+<!-- ============================== 15 READING LIST ============================== -->
+<div class="page">
+  <div class="kicker">15 — FURTHER READING</div>
+  <h1>Reading list</h1>
+  <div class="body">In order of usefulness for this project. Videos are marked.</div>
+
+  <table class="data">
+    <tr><th style="width: 34%;">What</th><th>Why read it</th></tr>
+    <tr><td>MIT Tutorial 05: DNN Accelerator Architectures (slides)</td><td>Weight-, output- and input-stationary dataflows, including ShiDianNao. <span class="c">rle.mit.edu/eems/wp-content/uploads/2019/06/Tutorial-on-DNN-05-DNN-Accelerator-Architectures.pdf</span></td></tr>
+    <tr><td>MIT Tutorial 06: Row-Stationary Dataflow (slides)</td><td>Step-by-step mapping of 2D convolution onto a PE grid. <span class="c">…/Tutorial-on-DNN-06-RS-Dataflow-and-NoC.pdf</span> (same folder)</td></tr>
+    <tr><td>VIDEO · V. Sze, "Efficient Computing for AI &amp; Robotics" (2020)</td><td>Dataflows and data reuse, in place of the NeurIPS 2019 tutorial. <span class="c">youtube.com/watch?v=xaG_8_sHMCA</span></td></tr>
+    <tr><td>VIDEO · V. Sze, "How to Evaluate DNN Accelerators" (MLSys 2020)</td><td>PE use and fair metrics, useful for the PPA discussion. <span class="c">youtu.be/55fYzzF716M</span></td></tr>
+    <tr><td>H. T. Kung, "Why Systolic Architectures?" (1982)</td><td>The family of systolic designs for convolution: what stays, what moves, in which direction. <span class="c">eecs.harvard.edu/~htk/publication/1982-kung-why-systolic-architecture.pdf</span></td></tr>
+    <tr><td>Sze, Chen, Yang, Emer, "Efficient Processing of DNNs: A Tutorial and Survey"</td><td>Written background for the design document. <span class="c">arxiv.org/abs/1703.09039</span></td></tr>
+    <tr><td>Du et al., "ShiDianNao", ISCA 2015</td><td>The closest published design: an 8×8 output-stationary array. <span class="c">doi.org/10.1145/2749469.2750389</span></td></tr>
+    <tr><td>TrIM: triangular input movement (arXiv 2408.01254)</td><td>Neighbour-only input movement in a weight-stationary convolution array, for comparison.</td></tr>
+    <tr><td>Telesens, weight-stationary walkthrough</td><td>An animated, cycle-by-cycle systolic example. <span class="c">telesens.co/?p=1964</span></td></tr>
+    <tr><td>SCALE-Sim v2</td><td>Cycle models of systolic arrays; quick what-if studies. <span class="c">github.com/PSAL-POSTECH/scale-sim-v2</span></td></tr>
+    <tr><td>LibreLane 3.0.14, <i>Using Macros</i></td><td>The official reference for MACROS and PDN hooks. <span class="c">github.com/librelane/librelane/blob/3.0.14/docs/source/usage/using_macros.md</span></td></tr>
+    <tr><td>OpenLane tutorial: Designing a chip with an OpenRAM (sky130)</td><td>A worked example with the same 1 KB macro; variable names differ in LibreLane. <span class="c">openlane-docs.readthedocs.io/en/latest/tutorials/openram.html</span></td></tr>
+    <tr><td>K. K. Parhi, <i>VLSI Digital Signal Processing Systems</i>, ch. 7</td><td>The formal method for space-time mapping of systolic arrays (library copy).</td></tr>
+  </table>
+  <div class="footer"><span class="l">CMPG307 PROJECT PREP</span><span class="r">18</span></div>
+</div>
+
+<!-- ============================== BACK COVER ============================== -->
+<div class="page blue" style="padding: 0;">
+  <div class="dots" style="position: absolute; top: 0; right: 0; bottom: 0; width: 2.4in;"></div>
+  <div class="display" style="font-size: 46px; padding: 0.7in 3in 0 0.35in; text-transform: none;">Correct first. Clean flow second. Fast third.</div>
+  <div style="position: absolute; bottom: 0.7in; left: 0.35in; max-width: 4.6in; font-size: 12px; line-height: 1.6;">
+    The baseline in this document passes every public test and the extra gold-model tests in RTL simulation, measuring 23,499 cycles on the reference workload. It has not been through LibreLane or gate-level simulation. That is the team's next step, and the step that unlocks the PPA marks.
+    <br><br>
+    <span class="monob">illustration/rtl/</span> · sample Verilog<br>
+    <span class="monob">illustration/config/config.json</span> · example flow config<br>
+    <span class="monob">docs/</span> · this document and its HTML source
+  </div>
+</div>
+
+</body>
+</html>

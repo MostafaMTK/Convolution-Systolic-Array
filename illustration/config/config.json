@@ -1,0 +1,61 @@
+{
+    "//": "ILLUSTRATION ONLY - not run. A starting point for the team's own config/config.json (LibreLane 3.0.14, sky130A).",
+    "//": "Every path is relative: dir:: = this folder, pdk_dir:: = the PDK. Check every value against your own run.",
+
+    "DESIGN_NAME": "conv_accel",
+    "VERILOG_FILES": [
+        "dir::../rtl/pe.v",
+        "dir::../rtl/pe_array.v",
+        "dir::../rtl/pixel_feeder.v",
+        "dir::../rtl/weight_feeder.v",
+        "dir::../rtl/rescale.v",
+        "dir::../rtl/output_writer.v",
+        "dir::../rtl/output_side.v",
+        "dir::../rtl/input_side.v",
+        "dir::../rtl/image_ram.v",
+        "dir::../rtl/out_ram.v",
+        "dir::../rtl/controller.v",
+        "dir::../rtl/conv_accel.v"
+    ],
+
+    "//": "Clock: start relaxed, tighten once the flow is clean. Time = cycles x (CLOCK_PERIOD - worst setup slack).",
+    "CLOCK_PORT": "clk",
+    "CLOCK_PERIOD": 25,
+
+    "//": "Floorplan: macros dominate the area (about 0.94 mm2 for the four of them).",
+    "FP_SIZING": "absolute",
+    "DIE_AREA": [0, 0, 1700, 1300],
+    "PL_TARGET_DENSITY_PCT": 55,
+
+    "//": "The four SRAM macros. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
+    "MACROS": {
+        "sky130_sram_2kbyte_1rw1r_32x512_8": {
+            "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds"],
+            "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef"],
+            "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_2kbyte_1rw1r_32x512_8.v"],
+            "lib": {"*": ["dir::lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib"]},
+            "instances": {
+                "u_img.u_bank0": {"location": [60, 820],  "orientation": "N"},
+                "u_img.u_bank1": {"location": [900, 820], "orientation": "FN"}
+            }
+        },
+        "sky130_sram_1kbyte_1rw1r_32x256_8": {
+            "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"],
+            "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"],
+            "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_1kbyte_1rw1r_32x256_8.v"],
+            "lib": {"*": ["dir::lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"]},
+            "instances": {
+                "u_out_ram.u_bank0": {"location": [60, 60],   "orientation": "N"},
+                "u_out_ram.u_bank1": {"location": [1140, 60], "orientation": "FN"}
+            }
+        }
+    },
+
+    "//": "Macro power pins vccd1/vssd1 tied to the core rails VPWR/VGND.",
+    "PDN_MACRO_CONNECTIONS": [
+        "u_img.u_bank0 VPWR VGND vccd1 vssd1",
+        "u_img.u_bank1 VPWR VGND vccd1 vssd1",
+        "u_out_ram.u_bank0 VPWR VGND vccd1 vssd1",
+        "u_out_ram.u_bank1 VPWR VGND vccd1 vssd1"
+    ]
+}

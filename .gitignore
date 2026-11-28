@@ -1,0 +1,7 @@
+runs/
+config/runs/
+*.vvp
+*.vcd
+tests/**/*.out
+illustration/rtl/code.zip
+__pycache__/
