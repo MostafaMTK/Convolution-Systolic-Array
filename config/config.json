@@ -33,6 +33,14 @@
     "//": "Signoff GDS from KLayout: the Magic GDS has extra top cells (from the SRAM GDS), which KLayout DRC rejects (run 4). XOR of the two GDS was 0.",
     "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
 
+    "//": "Timing. Run 5: tt setup slack +8.8 ns, but one tt hold path into u_img.u_bank1/addr0 missed by 0.0004 ns. Repair hold again after global routing, with more margin.",
+    "RUN_POST_GRT_RESIZER_TIMING": true,
+    "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+    "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15,
+
+    "//": "Hold is judged at the typical corner only, like setup (handout: Timing is judged at the typical corner only; the SRAM .lib files are typical-corner only, so ss/ff numbers for macro paths are not meaningful).",
+    "HOLD_VIOLATION_CORNERS": ["*tt*"],
+
     "//": "Both DRC checks still run. They report but do not stop the flow, because the SRAM macros' own cells break standard rules (run 4: 16.6 M Magic errors, all inside the macros, 0 outside). scripts/drc_outside_macros.py fails CI on any violation outside the macros. Waiver: design document.",
     "ERROR_ON_MAGIC_DRC": false,
     "ERROR_ON_KLAYOUT_DRC": false,
