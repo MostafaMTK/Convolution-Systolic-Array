@@ -30,6 +30,13 @@
     "//": "Run 2 hit GRT-0116 with a small local overflow (88 of 817k resources, 45% used). Lower density spreads the cells; the detailed router fixes what is left, and the DRC checks still gate the result.",
     "GRT_ALLOW_CONGESTION": true,
 
+    "//": "Signoff GDS from KLayout: the Magic GDS has extra top cells (from the SRAM GDS), which KLayout DRC rejects (run 4). XOR of the two GDS was 0.",
+    "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
+
+    "//": "Both DRC checks still run. They report but do not stop the flow, because the SRAM macros' own cells break standard rules (run 4: 16.6 M Magic errors, all inside the macros, 0 outside). scripts/drc_outside_macros.py fails CI on any violation outside the macros. Waiver: design document.",
+    "ERROR_ON_MAGIC_DRC": false,
+    "ERROR_ON_KLAYOUT_DRC": false,
+
     "//": "The four SRAM macros. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
     "MACROS": {
         "sky130_sram_2kbyte_1rw1r_32x512_8": {
