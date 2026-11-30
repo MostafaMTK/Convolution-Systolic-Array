@@ -1,0 +1,88 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@theme {
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* substrate */
+  --color-sub-950: #0a0f1f;
+  --color-sub-900: #0f1530;
+  --color-sub-850: #141b3a;
+  --color-sub-800: #1a2348;
+  --color-sub-700: #26315f;
+  --color-sub-600: #3a4679;
+  --color-sub-400: #7d88b8;
+  --color-sub-300: #a7b0d6;
+  --color-sub-100: #e4e8f7;
+
+  /* layout-layer colours: each encodes a role in the design */
+  --color-ctl: #e7a83c;      /* control   (metal 2 ochre)  */
+  --color-mem: #d46ba8;      /* SRAM      (magenta)        */
+  --color-dp: #45c4e6;       /* datapath / PE array (cyan) */
+  --color-out: #5fcf8c;      /* output path (green)        */
+  --color-io: #a7b0d6;       /* chip ports                 */
+  --color-hot: #ff7a59;      /* a MAC happening right now  */
+}
+
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-sub-950);
+  color: var(--color-sub-100);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--color-dp); outline-offset: 2px; }
+::selection { background: #45c4e655; }
+
+/* lambda grid of a layout view */
+.substrate {
+  background-color: var(--color-sub-950);
+  background-image:
+    radial-gradient(circle at 1px 1px, #26315f 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+
+/* React Flow, restyled */
+.react-flow { --xy-background-color: transparent; }
+.react-flow__attribution { background: transparent; }
+.react-flow__attribution a { color: var(--color-sub-600); }
+.react-flow__controls { box-shadow: none; border: 1px solid var(--color-sub-700); border-radius: 8px; overflow: hidden; }
+.react-flow__controls-button { background: var(--color-sub-900); border-bottom: 1px solid var(--color-sub-700); fill: var(--color-sub-300); }
+.react-flow__controls-button:hover { background: var(--color-sub-800); }
+.react-flow__minimap { background: var(--color-sub-900); border: 1px solid var(--color-sub-700); border-radius: 8px; }
+.react-flow__handle { width: 6px; height: 6px; min-width: 0; min-height: 0; border: none; background: var(--color-sub-600); }
+
+/* a wire that carries something this cycle */
+@keyframes flow { to { stroke-dashoffset: -16; } }
+.wire-live { stroke-dasharray: 6 10; animation: flow 0.6s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .wire-live { animation: none; }
+}
+
+/* a port pin at the end of a wire: click to see that block's ports */
+.port-connector:hover { background: var(--color-mem) !important; box-shadow: 0 0 0 2px #d46ba855; }
+.port-pin:hover .port-pin-box { stroke: var(--color-mem); fill: var(--color-mem); }
+.port-pin:hover .port-pin-text { fill: var(--color-mem); }
+
+/* code panel (Shiki output) */
+.code pre { margin: 0; padding: 12px 0; background: transparent !important; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; counter-reset: ln; }
+.code .line { display: inline-block; width: 100%; padding: 0 16px 0 0; }
+.code .line::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 3.2em; margin-right: 1em; text-align: right; color: #3a4679; }
+.code .line.hl { background: #45c4e61f; box-shadow: inset 3px 0 0 var(--color-dp); }
+.code .line.hl-range { background: #d46ba80d; }
+.code .line.hl-port { background: #d46ba829; box-shadow: inset 3px 0 0 var(--color-mem); }
+.code .line.dbg-edge { background: #ff7a5916; }
+.code .line.dbg-edge::before { content: "▶ " counter(ln); color: var(--color-hot); }
+.code .line.dbg-comb { background: #45c4e612; }
+.code .line.dbg-comb::before { content: "● " counter(ln); color: var(--color-dp); }
+.code .dbg-val { margin-left: 3ch; padding: 0 6px; border-radius: 4px; white-space: pre; font-style: italic;
+  color: #f2c879; background: #e7a83c17; }
+.code .line.hl-wire { background: #e7a83c24; box-shadow: inset 3px 0 0 var(--color-ctl); }
+
+
+input[type=range] { accent-color: var(--color-dp); }

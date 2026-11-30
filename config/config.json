@@ -24,8 +24,9 @@
 
     "//": "Floorplan: macros dominate the area (about 0.94 mm2 for the four of them).",
     "FP_SIZING": "absolute",
-    "DIE_AREA": [0, 0, 1700, 1300],
-    "PL_TARGET_DENSITY_PCT": 45,
+    "//": "Safe floorplan (run 8). At 1700 x 1300 the cells filled 54% of the free area and routing failed on congestion (runs 2, 6, 7). 2300 x 1700 leaves about 2.3x the free area (cells about 25%), macros in the corners.",
+    "DIE_AREA": [0, 0, 2300, 1700],
+    "PL_TARGET_DENSITY_PCT": 35,
 
     "//": "Run 2 hit GRT-0116 with a small local overflow (88 of 817k resources, 45% used). Lower density spreads the cells; the detailed router fixes what is left, and the DRC checks still gate the result.",
     "GRT_ALLOW_CONGESTION": true,
@@ -41,8 +42,7 @@
     "//": "Hold is judged at the typical corner only, like setup (handout: Timing is judged at the typical corner only; the SRAM .lib files are typical-corner only, so ss/ff numbers for macro paths are not meaningful).",
     "HOLD_VIOLATION_CORNERS": ["*tt*"],
 
-    "//": "Run 6: the detailed router left 6 shorts, all on met5, which carries the power grid. Signals route on met1-met4 only (met5 had 1% of signal wire, 31 mm).",
-    "RT_MAX_LAYER": "met4",
+    "//": "Signals may use met1-met5 (default). Run 7 limited them to met4 and got 63 shorts on met1/met2.",
 
     "//": "Both DRC checks still run. They report but do not stop the flow, because the SRAM macros' own cells break standard rules (run 4: 16.6 M Magic errors, all inside the macros, 0 outside). scripts/drc_outside_macros.py fails CI on any violation outside the macros. Waiver: design document.",
     "ERROR_ON_MAGIC_DRC": false,
@@ -56,8 +56,8 @@
             "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_2kbyte_1rw1r_32x512_8.v"],
             "lib": {"*": ["dir::lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib"]},
             "instances": {
-                "u_img.u_bank0": {"location": [60, 820],  "orientation": "N"},
-                "u_img.u_bank1": {"location": [900, 820], "orientation": "FN"}
+                "u_img.u_bank0": {"location": [60, 1220],   "orientation": "N"},
+                "u_img.u_bank1": {"location": [1557, 1220], "orientation": "FN"}
             }
         },
         "sky130_sram_1kbyte_1rw1r_32x256_8": {
@@ -67,7 +67,7 @@
             "lib": {"*": ["dir::lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"]},
             "instances": {
                 "u_out_ram.u_bank0": {"location": [60, 60],   "orientation": "N"},
-                "u_out_ram.u_bank1": {"location": [1140, 60], "orientation": "FN"}
+                "u_out_ram.u_bank1": {"location": [1760, 60], "orientation": "FN"}
             }
         }
     },
