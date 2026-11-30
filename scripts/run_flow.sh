@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 export PDK_ROOT=${PDK_ROOT:-$HOME/.ciel}
 PDK_HASH=8afc8346a57fe1ab7934ba5a6056ea8b43078e71
-command -v iverilog >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq iverilog; }
+command -v iverilog >/dev/null || { sudo rm -f /etc/apt/sources.list.d/yarn.list; sudo apt-get update -qq && sudo apt-get install -y -qq iverilog; }
 python3 -m librelane --version 2>/dev/null | grep -q 3.0.14 || pip install -q librelane==3.0.14 ciel
 ciel enable --pdk-root "$PDK_ROOT" --pdk-family sky130 $PDK_HASH
 
