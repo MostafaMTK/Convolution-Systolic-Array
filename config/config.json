@@ -41,6 +41,9 @@
     "//": "Hold is judged at the typical corner only, like setup (handout: Timing is judged at the typical corner only; the SRAM .lib files are typical-corner only, so ss/ff numbers for macro paths are not meaningful).",
     "HOLD_VIOLATION_CORNERS": ["*tt*"],
 
+    "//": "Run 6: the detailed router left 6 shorts, all on met5, which carries the power grid. Signals route on met1-met4 only (met5 had 1% of signal wire, 31 mm).",
+    "RT_MAX_LAYER": "met4",
+
     "//": "Both DRC checks still run. They report but do not stop the flow, because the SRAM macros' own cells break standard rules (run 4: 16.6 M Magic errors, all inside the macros, 0 outside). scripts/drc_outside_macros.py fails CI on any violation outside the macros. Waiver: design document.",
     "ERROR_ON_MAGIC_DRC": false,
     "ERROR_ON_KLAYOUT_DRC": false,
