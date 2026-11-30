@@ -1,9 +1,6 @@
 {
   "name": "conv_accel flow (LibreLane 3.0.14)",
-  "image": "mcr.microsoft.com/devcontainers/python:3.12",
-  "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
-  },
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
   "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
   "postCreateCommand": "sudo apt-get update -qq && sudo apt-get install -y -qq iverilog && pip install -q librelane==3.0.14 ciel"
 }
