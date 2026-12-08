@@ -53,7 +53,6 @@ module conv_accel (
     wire [6:0]  n, wout, kernel_words;
     wire [4:0]  k, shift;
     wire [7:0]  scale;
-    wire [10:0] image_words;
     wire [9:0]  total_words, words_sent, words_ready;
     wire [1:0]  last_word_bytes;
     wire        kernel_done, image_done, all_sent;
@@ -61,8 +60,6 @@ module conv_accel (
     wire        cmd_shift, cmd_mac, cmd_first, cmd_last;
     wire [7:0]  cmd_wi;
     wire [6:0]  cmd_row, cmd_col;
-    wire [6:0]  tile_r0, tile_c0;
-    wire        tile_last_in_band, tile_last_band;
 
     controller u_ctrl (
         .clk (clk), .rst_n (rst_n),
@@ -71,15 +68,13 @@ module conv_accel (
         .start (start), .ready (ready), .done (done),
         .job_accept (job_accept),
         .n (n), .k (k), .scale (scale), .shift (shift),
-        .wout (wout), .kernel_words (kernel_words), .image_words (image_words),
+        .wout (wout), .kernel_words (kernel_words),
         .total_words (total_words), .last_word_bytes (last_word_bytes),
         .load_kernel (load_kernel), .load_image (load_image), .out_active (out_active),
         .kernel_done (kernel_done), .image_done (image_done),
         .words_sent (words_sent), .all_sent (all_sent),
         .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
-        .cmd_last (cmd_last), .cmd_wi (cmd_wi), .cmd_row (cmd_row), .cmd_col (cmd_col),
-        .tile_r0 (tile_r0), .tile_c0 (tile_c0),
-        .tile_last_in_band (tile_last_in_band), .tile_last_band (tile_last_band)
+        .cmd_last (cmd_last), .cmd_wi (cmd_wi), .cmd_row (cmd_row), .cmd_col (cmd_col)
     );
 
     // =========================================================================
@@ -96,7 +91,7 @@ module conv_accel (
     input_side u_in (
         .clk (clk), .rst_n (rst_n), .job_accept (job_accept),
         .load_kernel (load_kernel), .load_image (load_image),
-        .n (n), .kernel_words (kernel_words), .image_words (image_words),
+        .n (n), .kernel_words (kernel_words),
         .in_data (in_data), .in_valid (in_valid), .in_ready (in_ready),
         .k_wr_en (k_wr_en), .k_wr_bank (k_wr_bank), .k_wr_addr (k_wr_addr),
         .k_wr_data (k_wr_data),
@@ -216,8 +211,6 @@ module conv_accel (
     output_writer u_writer (
         .clk (clk), .rst_n (rst_n), .job_accept (job_accept),
         .wout (wout), .total_words (total_words),
-        .tile_r0 (tile_r0), .tile_c0 (tile_c0),
-        .tile_last_in_band (tile_last_in_band), .tile_last_band (tile_last_band),
         .row_valid (row_valid_col[0]), .row_pixels (row_pixels),
         .wa_en (wa_en), .wa_bank (wa_bank), .wa_addr (wa_addr), .wa_data (wa_data),
         .wa_mask (wa_mask),

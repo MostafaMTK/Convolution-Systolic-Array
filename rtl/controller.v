@@ -55,7 +55,6 @@ module controller (
     output reg [4:0]  shift,
     output     [6:0]  wout,                 // N - K + 1
     output     [6:0]  kernel_words,         // ceil(K*K/4)
-    output     [10:0] image_words,          // ceil(N*N/4)
     output     [9:0]  total_words,          // ceil(Wout^2/4)
     output     [1:0]  last_word_bytes,      // Wout^2 mod 4
 
@@ -77,13 +76,7 @@ module controller (
     output reg        cmd_last,
     output reg [7:0]  cmd_wi,               // weight index u*K + v
     output reg [6:0]  cmd_row,              // r0 + u  (feeder i adds i)
-    output reg [6:0]  cmd_col,              // c0 + idx
-
-    // ---- the tile whose results come out next (to output_writer) ------------
-    output reg [6:0]  tile_r0,
-    output reg [6:0]  tile_c0,
-    output reg        tile_last_in_band,
-    output reg        tile_last_band
+    output reg [6:0]  cmd_col               // c0 + idx
 );
 
     // =========================================================================
@@ -139,14 +132,24 @@ module controller (
     end
 
     // ---- numbers that follow from the configuration --------------------------
-    wire [8:0]  k_sq       = k * k;                         // up to 256
-    wire [12:0] n_sq       = n * n;                         // up to 4096
-    wire [11:0] out_pixels = wout * wout;                   // up to 3969
+    // All registered: they settle a few cycles after acceptance (long before
+    // they are used) and keep the multipliers off the I/O and SRAM paths.
+    reg  [6:0]  kernel_words_r;                             // ceil(K*K/4), from cfg at accept
+    reg  [6:0]  wout_r;                                     // N - K + 1
+    reg  [11:0] out_pixels;                                 // Wout^2, up to 3969
+    reg  [9:0]  total_words_r;                              // ceil(Wout^2/4)
 
-    assign wout            = n - {2'b00, k} + 7'd1;
-    assign kernel_words    = (k_sq + 9'd3) >> 2;
-    assign image_words     = (n_sq + 13'd3) >> 2;
-    assign total_words     = (out_pixels + 12'd3) >> 2;
+    always @(posedge clk) begin
+        if (job_accept)
+            kernel_words_r <= ({4'd0, cfg_kernel_size} * {4'd0, cfg_kernel_size} + 9'd3) >> 2;
+        wout_r        <= n - {2'b00, k} + 7'd1;
+        out_pixels    <= wout_r * wout_r;
+        total_words_r <= (out_pixels + 12'd3) >> 2;
+    end
+
+    assign kernel_words    = kernel_words_r;
+    assign wout            = wout_r;
+    assign total_words     = total_words_r;
     assign last_word_bytes = out_pixels[1:0];
 
     wire [5:0]  stream_len = k + 6'd7;                      // fill (7) + MAC (K)
@@ -162,9 +165,10 @@ module controller (
     reg [1:0] phase;                        // free-running cycle count mod 4
 
     // ---- room for a new band in the circular output buffer -------------------
-    wire [12:0] band_end = ((r0 + 7'd8) * wout > out_pixels) ? out_pixels
-                                                             : (r0 + 7'd8) * wout;
-    wire [12:0] room_end = {words_sent, 2'b00} + 13'd1024;
+    // band_end = min((r0 + 8) * Wout, Wout^2), kept as a running sum (no multiplier)
+    reg  [12:0] band_end;
+    wire [12:0] band_end_next = band_end + {3'd0, wout_r, 3'b000};
+    wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
     wire        room_ok  = (band_end <= room_end);
 
     wire band_start = (c0 == 7'd0) && (u == 5'd0) && (idx == 6'd0);
@@ -177,8 +181,8 @@ module controller (
     wire is_first = is_mac && (u == 5'd0)      && (idx == 6'd7);
     wire is_last  = is_mac && (u == k - 5'd1)  && (idx == stream_len - 6'd1);
 
-    wire last_tile_in_band = (c0 + 7'd8 >= wout);
-    wire last_band         = (r0 + 7'd8 >= wout);
+    wire last_tile_in_band = (c0 + 7'd8 >= wout_r);
+    wire last_band         = (r0 + 7'd8 >= wout_r);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -210,6 +214,13 @@ module controller (
 
     // loop counters and command fields (data, no reset needed)
     always @(posedge clk) begin
+        // end of the first band, set while loading (Wout is settled by then)
+        if (state != S_COMPUTE)
+            band_end <= ({3'd0, wout_r, 3'b000} > {1'b0, out_pixels}) ? {1'b0, out_pixels}
+                                                                     : {3'd0, wout_r, 3'b000};
+        else if (issue && idx == period - 6'd1 && u == k - 5'd1 && last_tile_in_band)
+            band_end <= (band_end_next > {1'b0, out_pixels}) ? {1'b0, out_pixels} : band_end_next;
+
         if (job_accept) begin
             r0  <= 7'd0;  c0 <= 7'd0;  u <= 5'd0;  idx <= 6'd0;  wi <= 8'd0;
         end else if (issue) begin
@@ -219,13 +230,6 @@ module controller (
 
             if (is_mac)
                 wi <= is_last ? 8'd0 : wi + 8'd1;   // weights restart every tile
-
-            if (is_last) begin                      // tell the writer which tile ends
-                tile_r0           <= r0;
-                tile_c0           <= c0;
-                tile_last_in_band <= last_tile_in_band;
-                tile_last_band    <= last_band;
-            end
 
             if (idx == period - 6'd1) begin
                 idx <= 6'd0;

@@ -47,12 +47,6 @@ module output_writer (
     input      [6:0]  wout,                 // Wout = N - K + 1
     input      [9:0]  total_words,          // ceil(Wout^2 / 4)
 
-    // ---- the tile whose rows are arriving (from the controller) -------------
-    input      [6:0]  tile_r0,
-    input      [6:0]  tile_c0,
-    input             tile_last_in_band,
-    input             tile_last_band,
-
     // ---- one tile row from the rescalers ------------------------------------
     input             row_valid,
     input      [63:0] row_pixels,           // column j at [8*j +: 8]
@@ -74,11 +68,20 @@ module output_writer (
 );
 
     // -------------------------------------------------------------------------
-    // Which output row is this? (rows of a tile always come in order 0..7)
+    // Which output row is this? The writer follows the tile order itself
+    // (tiles left to right, bands top to bottom; rows of a tile in order 0..7),
+    // so it needs nothing from the controller and no multiplier:
+    //   q_row = (tile_r0 + row_idx) * Wout + tile_c0   kept as a running sum
     // -------------------------------------------------------------------------
+    reg  [6:0]  tile_r0, tile_c0;
     reg  [2:0]  row_idx;
+    reg  [11:0] band_q;                                 // tile_r0 * Wout
+    reg  [11:0] q;                                      // linear index of pixel j = 0
     wire [6:0]  r      = tile_r0 + row_idx;
     wire        row_in = (r < wout);                    // row 7 of the last band may be outside
+    wire        tile_last_in_band = (tile_c0 + 7'd8 >= wout);
+    wire        tile_last_band    = (tile_r0 + 7'd8 >= wout);
+    wire [11:0] band_end_q        = band_q + {2'd0, wout, 3'b000};   // first q of the next band
 
     // pixel j is real only if its column and row are inside the output image
     reg  [7:0]  col_ok;
@@ -91,7 +94,6 @@ module output_writer (
     // -------------------------------------------------------------------------
     // Place the 8 bytes at their byte position inside 3 consecutive words
     // -------------------------------------------------------------------------
-    wire [11:0] q      = r * wout + tile_c0;            // linear index of pixel j = 0
     wire [1:0]  first_byte = q[1:0];
     wire [9:0]  w0     = q[11:2];                       // first word touched
 
@@ -130,8 +132,6 @@ module output_writer (
     reg        ready_update;                    // apply new_ready next cycle
     reg [9:0]  new_ready;
 
-    wire [11:0] band_end_q = (tile_r0 + 7'd8) * wout;  // first q of the next band
-
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             row_idx      <= 3'd0;
@@ -158,6 +158,25 @@ module output_writer (
             // one cycle later, so the third word (cycle B) is written first
             if (ready_update)
                 words_ready <= new_ready;
+        end
+    end
+
+    // tile position and running linear index (data, set at acceptance)
+    always @(posedge clk) begin
+        if (job_accept) begin
+            tile_r0 <= 7'd0;  tile_c0 <= 7'd0;  band_q <= 12'd0;  q <= 12'd0;
+        end else if (row_valid) begin
+            if (row_idx != 3'd7) begin
+                q <= q + {5'd0, wout};                          // next row of the tile
+            end else if (tile_last_in_band) begin
+                tile_c0 <= 7'd0;                                // next band
+                tile_r0 <= tile_r0 + 7'd8;
+                band_q  <= band_end_q;
+                q       <= band_end_q;
+            end else begin
+                tile_c0 <= tile_c0 + 7'd8;                      // next tile of the band
+                q       <= band_q + {5'd0, tile_c0} + 12'd8;
+            end
         end
     end
 

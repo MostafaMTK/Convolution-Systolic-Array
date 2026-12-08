@@ -52,7 +52,6 @@ module input_side (
     // ---- job constants -------------------------------------------------------
     input      [6:0]  n,                    // N
     input      [6:0]  kernel_words,         // ceil(K*K/4)
-    input      [10:0] image_words,          // ceil(N*N/4)
 
     // ---- the input stream -----------------------------------------------------
     input      [31:0] in_data,
@@ -86,10 +85,9 @@ module input_side (
     // Word counters and the handshake
     // -------------------------------------------------------------------------
     reg  [6:0]  k_count;                    // kernel words received
-    reg  [10:0] i_count;                    // image  words received
 
     assign kernel_done = (k_count == kernel_words);
-    wire   image_in    = (i_count == image_words);
+    wire   image_in;                        // the word with the last pixel is in
 
     assign in_ready = (load_kernel && !kernel_done) || (load_image && !image_in);
     wire   take     = in_valid && in_ready;             // a word is transferred
@@ -147,12 +145,12 @@ module input_side (
     assign ib_data = pend_data;
     assign ib_mask = pend_mask;
 
+    assign image_in   = finished;
     assign image_done = image_in && !pend_en;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             k_count  <= 7'd0;
-            i_count  <= 11'd0;
             row      <= 7'd0;
             col      <= 7'd0;
             finished <= 1'b0;
@@ -160,7 +158,6 @@ module input_side (
             hold     <= 24'd0;
         end else if (job_accept) begin
             k_count  <= 7'd0;
-            i_count  <= 11'd0;
             row      <= 7'd0;
             col      <= 7'd0;
             finished <= 1'b0;
@@ -168,7 +165,6 @@ module input_side (
             hold     <= 24'd0;              // 'combined' ORs hold in: it must start at 0
         end else begin
             if (take_k) k_count <= k_count + 7'd1;
-            if (take_i) i_count <= i_count + 11'd1;
 
             // the pending tail is written in the cycle after it was made
             pend_en <= take_i && !finished && row_ends && (bytes_now > 4'd4);
