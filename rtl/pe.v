@@ -25,9 +25,9 @@
 //                 shift : "take the pixel of your right neighbour now"
 //                 mac   : "do a multiply-accumulate with this weight"
 //                 first : first MAC of a tile -> start the sum from 0
-//                 last  : last  MAC of a tile -> copy the finished sum to res
 //                 load  : "start the next kernel row: x <- shadow s"
 //                 cap   : "capture the pixel of the PE below into s"
+//                 drain : "take the sum of the PE below" (results out)
 //   * PIXEL x : moves LEFT one PE per shift (the window slides right).
 //   * SHADOW s: the first pixel this PE needs in the NEXT kernel row. Kernel
 //               row u+1 of array row i reads image row r0+i+u+1, which is
@@ -36,8 +36,14 @@
 //               started the row) and x takes s when the next row starts
 //               (load): no 7-cycle refill per kernel row. Row 7 copies from
 //               the bottom feeder instead (an edge input).
-//   * RESULT  : when a tile is finished, the sum is copied into res and then
-//               moves UP one row per cycle to the top edge of the array.
+//   * RESULT  : there is no separate result register. When a tile is
+//               finished, the sums themselves move UP through the acc
+//               registers: the drain tokens come 2, 4, ..., 14 cycles after
+//               the last MAC, so PE(i) takes the sum of PE(i+1) one cycle
+//               before PE(i+1) takes the next one from below. The top row
+//               shows row 0's sum, then row 1's two cycles later, ... row 7's
+//               14 cycles later. The next tile's first MAC comes 16 or more
+//               cycles after the last one (controller), when every sum is out.
 //
 // TIMING RULE (the whole design follows from it)
 //   The shift is applied on the edge where the token ENTERS the PE, so while
@@ -47,6 +53,9 @@
 // WIDTHS
 //   pixel 8 b, weight 8 b, product 16 b,
 //   acc 24 b: largest sum = 16*16 * 255*255 = 16,646,400 < 2^24 = 16,777,216.
+//
+// (The token is the same in all 8 PEs of a row, so synthesis keeps one copy
+//  of the token registers per row.)
 // =============================================================================
 module pe (
     input             clk,
@@ -57,65 +66,55 @@ module pe (
     input             shift_in,
     input             mac_in,
     input             first_in,
-    input             last_in,
     input             load_in,
     input             cap_in,
+    input             drain_in,
 
     // ---- pixel coming from the right neighbour (or this row's feeder) ------
     input      [7:0]  x_in,
 
-    // ---- pixel of the PE below (row 7: the bottom feeder) ------------------
+    // ---- from the PE below (row 7: bottom feeder pixels, sum 0) -------------
     input      [7:0]  x_dn,
-
-    // ---- result chain coming from the PE below (row 7: tied to 0) ----------
-    input      [23:0] res_in,
-    input             res_valid_in,
+    input      [23:0] acc_dn,
 
     // ---- registered copies, passed on to the neighbours ----------------------
     output reg [7:0]  w_q,          // token -> PE below
     output reg        shift_q,
     output reg        mac_q,
     output reg        first_q,
-    output reg        last_q,
     output reg        load_q,
     output reg        cap_q,
+    output reg        drain_q,
     output reg [7:0]  x_q,          // pixel -> PE on the left and the PE above
-    output reg [23:0] res_q,        // result -> PE above
-    output reg        res_valid_q
+    output reg [23:0] acc_q         // running sum; finished sums -> PE above
 );
 
     // -------------------------------------------------------------------------
     // The multiply-accumulate (combinational part)
     // -------------------------------------------------------------------------
-    reg  [23:0] acc;                                    // the running sum
     reg  [7:0]  s_q;                                    // shadow pixel: next kernel row
     wire [15:0] product  = x_q * w_q;                   // 8 b x 8 b = 16 b
-    wire [23:0] acc_next = (first_q ? 24'd0 : acc) + product;
-
-    wire finish_tile = mac_q & last_q;                  // last MAC of the tile
+    wire [23:0] acc_next = (first_q ? 24'd0 : acc_q) + {8'd0, product};
 
     // -------------------------------------------------------------------------
     // Control bits: reset to 0 so nothing happens before the first token.
     // -------------------------------------------------------------------------
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            shift_q     <= 1'b0;
-            mac_q       <= 1'b0;
-            first_q     <= 1'b0;
-            last_q      <= 1'b0;
-            load_q      <= 1'b0;
-            cap_q       <= 1'b0;
-            res_valid_q <= 1'b0;
+            shift_q <= 1'b0;
+            mac_q   <= 1'b0;
+            first_q <= 1'b0;
+            load_q  <= 1'b0;
+            cap_q   <= 1'b0;
+            drain_q <= 1'b0;
         end else begin
             // the token moves down one row per cycle
-            shift_q     <= shift_in;
-            mac_q       <= mac_in;
-            first_q     <= first_in;
-            last_q      <= last_in;
-            load_q      <= load_in;
-            cap_q       <= cap_in;
-            // a result is born here (finish_tile) or comes up from below
-            res_valid_q <= finish_tile ? 1'b1 : res_valid_in;
+            shift_q <= shift_in;
+            mac_q   <= mac_in;
+            first_q <= first_in;
+            load_q  <= load_in;
+            cap_q   <= cap_in;
+            drain_q <= drain_in;
         end
     end
 
@@ -134,10 +133,9 @@ module pe (
             s_q <= x_dn;                            //   the PE below shows its window now
 
         if (mac_q)                                  // token in this PE says "MAC"
-            acc <= acc_next;
-
-        // res: capture the finished sum, otherwise pass the chain upwards
-        res_q <= finish_tile ? acc_next : res_in;
+            acc_q <= acc_next;
+        else if (drain_q)                           // ... or "drain": results move up
+            acc_q <= acc_dn;
     end
 
 endmodule

@@ -59,7 +59,7 @@ module conv_accel (
     wire [6:0]  rows_done, free_row;
     wire [1:0]  img_p0_busy;
 
-    wire        cmd_shift, cmd_mac, cmd_first, cmd_last, cmd_load, cmd_cap, cmd_bot;
+    wire        cmd_shift, cmd_mac, cmd_first, cmd_drain, cmd_emit, cmd_load, cmd_cap, cmd_bot;
     wire [7:0]  cmd_wi;
     wire [6:0]  cmd_row, cmd_col;
 
@@ -77,7 +77,8 @@ module conv_accel (
         .rows_done (rows_done), .free_row (free_row),
         .words_sent (words_sent), .all_sent (all_sent),
         .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
-        .cmd_last (cmd_last), .cmd_load (cmd_load), .cmd_cap (cmd_cap), .cmd_bot (cmd_bot),
+        .cmd_drain (cmd_drain), .cmd_emit (cmd_emit),
+        .cmd_load (cmd_load), .cmd_cap (cmd_cap), .cmd_bot (cmd_bot),
         .cmd_wi (cmd_wi), .cmd_row (cmd_row), .cmd_col (cmd_col)
     );
 
@@ -190,33 +191,39 @@ module conv_accel (
     wire [7:0]  wt_rd_addr;
     wire [31:0] out_p1_bank0, out_p1_bank1;
     wire [7:0]  tok_w;
-    wire        tok_shift, tok_mac, tok_first, tok_last, tok_load, tok_cap;
+    wire        tok_shift, tok_mac, tok_first, tok_drain, tok_load, tok_cap, tok_emit;
 
     weight_feeder u_wfeed (
         .clk (clk), .rst_n (rst_n),
         .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
-        .cmd_last (cmd_last), .cmd_load (cmd_load), .cmd_cap (cmd_cap), .cmd_wi (cmd_wi),
+        .cmd_drain (cmd_drain), .cmd_load (cmd_load), .cmd_cap (cmd_cap),
+        .cmd_emit (cmd_emit), .cmd_wi (cmd_wi),
         .rd_en (wt_rd_en), .rd_bank (wt_rd_bank), .rd_addr (wt_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
         .tok_w (tok_w), .tok_shift (tok_shift), .tok_mac (tok_mac),
-        .tok_first (tok_first), .tok_last (tok_last),
-        .tok_load (tok_load), .tok_cap (tok_cap)
+        .tok_first (tok_first), .tok_drain (tok_drain),
+        .tok_load (tok_load), .tok_cap (tok_cap), .tok_emit (tok_emit)
     );
 
     // =========================================================================
     // The 8 x 8 array
     // =========================================================================
     wire [8*24-1:0] top_res;
-    wire            top_res_valid;
+    reg             top_res_valid;      // the emit token is in the top row now
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) top_res_valid <= 1'b0;
+        else        top_res_valid <= tok_emit;
+    end
 
     pe_array u_array (
         .clk (clk), .rst_n (rst_n),
         .top_w (tok_w), .top_shift (tok_shift), .top_mac (tok_mac),
-        .top_first (tok_first), .top_last (tok_last),
+        .top_first (tok_first), .top_drain (tok_drain),
         .top_load (tok_load), .top_cap (tok_cap),
         .bottom_px (bottom_px),
         .feeder_px (feeder_px),
-        .top_res (top_res), .top_res_valid (top_res_valid)
+        .top_res (top_res)
     );
 
     // =========================================================================

@@ -24,18 +24,22 @@
 //
 //     for each band       r0 = 0, 8, 16, ...   (8 output rows)
 //       for each tile     c0 = 0, 8, 16, ...   (8 output columns)
-//         kernel row u = 0         (len0 = roundup4(K+8) commands)
-//           idx 0          : nothing         (keeps every read on cycle = f+1 mod 4)
-//           idx 1..7       : shift            (fill the 8 pixels of the row)
-//           idx 8..K+7     : shift + MAC with W[0][idx-8]
+//         kernel row u = 0         (len0 = roundup4(s0+K+7) commands)
+//           idx 0..s0-1    : nothing  (s0 = 5 or 9: = 1 mod 4 keeps every read on
+//                                      cycle = f+1 mod 4, and the first MAC comes
+//                                      >= 15 cycles after the previous tile's last
+//                                      MAC, while its sums drain out of the array)
+//           idx s0..s0+6   : shift            (fill the 8 pixels of the row)
+//           idx s0+7..     : shift + MAC with W[0][idx-s0-7]
 //         kernel rows u = 1 .. K-1 (len = roundup4(K) commands)
 //           idx 0          : load + MAC W[u][0]   (x <- shadow: no refill)
 //           idx 1..K-1     : shift + MAC W[u][idx]
 //         'cap' rides on the v = 1 MAC, 'bot' on the v = 0 MAC (u < K-1)
 //
-//   Per tile: len0 + (K-1)*len cycles (K=3: 20, K=16: 264; base: 36, 384).
-//   The first MAC of a tile has 'first' (start the sum from 0), the last has
-//   'last' (sum is finished).
+//   Per tile: len0 + (K-1)*len cycles (K=3: 28, K=16: 272; base: 36, 384).
+//   The first MAC of a tile has 'first' (start the sum from 0). After the last
+//   MAC a counter adds 'emit' (cycles 1, 3, .., 15) and 'drain' (2, 4, .., 14)
+//   to the commands: the 8 rows of sums leave through the top row (pe.v).
 //
 // ROOM IN THE OUTPUT BUFFER
 //   A band may start only when the circular output buffer (1024 pixels) has
@@ -84,7 +88,8 @@ module controller (
     output reg        cmd_shift,
     output reg        cmd_mac,
     output reg        cmd_first,
-    output reg        cmd_last,
+    output reg        cmd_drain,            // sums move up one row (2..14 after the last MAC)
+    output reg        cmd_emit,             // top row shows a result (1..15 after the last MAC)
     output reg        cmd_load,             // x <- shadow (kernel rows 1..K-1, v = 0)
     output reg        cmd_cap,              // shadow <- pixel below (v = 1)
     output reg        cmd_bot,              // bottom feeder reads row r0+u+8 (v = 0)
@@ -176,14 +181,23 @@ module controller (
     reg [1:0] phase;                        // free-running cycle count mod 4
 
     // ---- row lengths (multiples of 4, see the header) --------------------------
+    // Kernel row 0 starts its 8-pixel fill at idx s0 (= 1 mod 4, so the reads
+    // keep their cycle = f+1 mod 4). s0 makes the next tile's first MAC come at
+    // least 15 commands after the last MAC: the sums need that long to drain.
     reg [5:0] len0, len;                    // kernel row 0 / kernel rows 1..K-1
-    reg [5:0] kp7;                          // K + 7
+    reg [5:0] s0;                           // first fill command of kernel row 0
+    reg [5:0] s0p7;                         // its first MAC (v = 0)
+    reg [5:0] kps;                          // its last command (shift + MAC v = K-1)
     reg [4:0] km1;                          // K - 1
+    wire [5:0] len_k  = ({1'b0, k} + 6'd3) & 6'b111100;              // roundup4(K)
+    wire [5:0] s0_k   = (len_k - {1'b0, k} >= 6'd2) ? 6'd5 : 6'd9;
     always @(posedge clk) begin
-        kp7  <= {1'b0, k} + 6'd7;
         km1  <= k - 5'd1;
-        len0 <= ({1'b0, k} + 6'd11) & 6'b111100;         // roundup4(K + 8)
-        len  <= ({1'b0, k} + 6'd3)  & 6'b111100;         // roundup4(K)
+        len  <= len_k;
+        s0   <= s0_k;
+        s0p7 <= s0_k + 6'd7;
+        kps  <= s0_k + {1'b0, k} + 6'd6;
+        len0 <= (s0_k + {1'b0, k} + 6'd10) & 6'b111100;             // roundup4(s0 + K + 7)
     end
 
     // ---- room for a new band in the circular output buffer -------------------
@@ -212,27 +226,33 @@ module controller (
 
     // ---- the command for this position ----------------------------------------
     wire row_end  = (idx == (row0 ? len0 : len) - 6'd1);
-    wire is_shift = row0 ? (idx != 6'd0) && (idx <= kp7)      // fill 8 + slide K-1
+    wire is_shift = row0 ? (idx >= s0) && (idx <= kps)        // fill 8 + slide K-1
                          : (idx != 6'd0) && (idx <  {1'b0, k}); // slide K-1 only
-    wire is_mac   = row0 ? (idx >= 6'd8) && (idx <= kp7)
+    wire is_mac   = row0 ? (idx >= s0p7) && (idx <= kps)
                          : (idx <  {1'b0, k});
-    wire is_v0    = row0 ? (idx == 6'd8) : (idx == 6'd0);     // MAC with v = 0
-    wire is_v1    = row0 ? (idx == 6'd9) : (idx == 6'd1);     // MAC with v = 1
+    wire is_v0    = row0 ? (idx == s0p7) : (idx == 6'd0);      // MAC with v = 0
+    wire is_v1    = row0 ? (idx == s0p7 + 6'd1) : (idx == 6'd1); // MAC with v = 1
     wire is_load  = !row0 && (idx == 6'd0);
     wire is_first = row0 && is_v0;
-    wire is_last  = lastrow && is_mac && (idx == (row0 ? kp7 : {1'b0, km1}));
+    wire is_last  = lastrow && is_mac && (idx == (row0 ? kps : {1'b0, km1}));
     wire is_cap   = is_v1 && !lastrow;      // next kernel row exists: copy window
     wire is_bot   = is_v0 && !lastrow;      // bottom feeder: fetch row r0+u+8
-    wire [6:0] col = row0 ? (c0 + {1'b0, idx} - 7'd1)       // pixel shifted in now
+    wire [6:0] col = row0 ? (c0 + {1'b0, idx} - {1'b0, s0})  // pixel shifted in now
                           : (c0 + {1'b0, idx} + 7'd7);
+
+    // ---- results out: a free-running count of cycles after the last MAC -------
+    // odd counts 1..15 : the top row shows row 0, 1, ..., 7 of the tile (emit)
+    // even counts 2..14: every PE takes the sum of the PE below (drain)
+    reg [3:0] drain_cnt;                    // 0 = idle
 
     wire last_tile_in_band = (c0 + 7'd8 >= wout_r);
     wire last_band         = (r0 + 7'd8 >= wout_r);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            cmd_shift <= 1'b0;  cmd_mac <= 1'b0;  cmd_first <= 1'b0;  cmd_last <= 1'b0;
+            cmd_shift <= 1'b0;  cmd_mac <= 1'b0;  cmd_first <= 1'b0;
             cmd_load  <= 1'b0;  cmd_cap <= 1'b0;  cmd_bot   <= 1'b0;
+            cmd_drain <= 1'b0;  cmd_emit <= 1'b0;  drain_cnt <= 4'd0;
             seq_done  <= 1'b0;
             phase     <= 2'd0;
         end else begin
@@ -242,7 +262,13 @@ module controller (
             cmd_shift <= issue && is_shift;
             cmd_mac   <= issue && is_mac;
             cmd_first <= issue && is_first;
-            cmd_last  <= issue && is_last;
+            // drain / emit ride on whatever command goes out (even an empty one)
+            cmd_drain <= (drain_cnt != 4'd0) && !drain_cnt[0];
+            cmd_emit  <= drain_cnt[0];
+            if (issue && is_last)
+                drain_cnt <= 4'd1;
+            else if (drain_cnt != 4'd0)
+                drain_cnt <= drain_cnt + 4'd1;          // 15 -> 0: done
             cmd_load  <= issue && is_load;
             cmd_cap   <= issue && is_cap;
             cmd_bot   <= issue && is_bot;

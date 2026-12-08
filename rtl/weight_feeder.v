@@ -3,7 +3,8 @@
 // weight_feeder.v  -  turns controller commands into tokens for the array top
 // =============================================================================
 //
-// A token = { weight, shift, mac, first, last, load, cap }. The controller knows the
+// A token = { weight, shift, mac, first, load, cap, drain } (+ emit, which
+// does not enter the array: it marks the cycles the top row shows a result). The controller knows the
 // control bits and the weight INDEX (wi = u*K + v); this block fetches the
 // weight itself from the kernel area of the output RAM and delays the control
 // bits by the same two cycles, so weight and bits leave together.
@@ -28,9 +29,10 @@ module weight_feeder (
     input             cmd_shift,
     input             cmd_mac,
     input             cmd_first,
-    input             cmd_last,
+    input             cmd_drain,
     input             cmd_load,
     input             cmd_cap,
+    input             cmd_emit,             // not for the array: top-row sums are valid
     input      [7:0]  cmd_wi,               // weight index u*K + v (0..255)
 
     // ---- read request to port 1 of the output RAM (stage S0) ----------------
@@ -47,9 +49,10 @@ module weight_feeder (
     output reg        tok_shift,
     output reg        tok_mac,
     output reg        tok_first,
-    output reg        tok_last,
+    output reg        tok_drain,
     output reg        tok_load,
-    output reg        tok_cap
+    output reg        tok_cap,
+    output reg        tok_emit
 );
 
     // -------------------------------------------------------------------------
@@ -66,32 +69,34 @@ module weight_feeder (
     // -------------------------------------------------------------------------
     reg        s1_read, s1_bank;
     reg [1:0]  s1_lane, s2_lane;
-    reg        s1_shift, s1_mac, s1_first, s1_last, s1_load, s1_cap;
+    reg        s1_shift, s1_mac, s1_first, s1_drain, s1_load, s1_cap, s1_emit;
     reg [31:0] word_q;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             s1_read   <= 1'b0;
-            s1_shift  <= 1'b0;  s1_mac  <= 1'b0;  s1_first  <= 1'b0;  s1_last  <= 1'b0;
-            s1_load   <= 1'b0;  s1_cap  <= 1'b0;
-            tok_shift <= 1'b0;  tok_mac <= 1'b0;  tok_first <= 1'b0;  tok_last <= 1'b0;
-            tok_load  <= 1'b0;  tok_cap <= 1'b0;
+            s1_shift  <= 1'b0;  s1_mac  <= 1'b0;  s1_first  <= 1'b0;  s1_drain  <= 1'b0;
+            s1_load   <= 1'b0;  s1_cap  <= 1'b0;  s1_emit <= 1'b0;
+            tok_shift <= 1'b0;  tok_mac <= 1'b0;  tok_first <= 1'b0;  tok_drain <= 1'b0;
+            tok_load  <= 1'b0;  tok_cap <= 1'b0;  tok_emit <= 1'b0;
         end else begin
             // S0 -> S1
             s1_read   <= rd_en;
             s1_shift  <= cmd_shift;
             s1_mac    <= cmd_mac;
             s1_first  <= cmd_first;
-            s1_last   <= cmd_last;
+            s1_drain   <= cmd_drain;
             s1_load   <= cmd_load;
             s1_cap    <= cmd_cap;
+            s1_emit   <= cmd_emit;
             // S1 -> S2
             tok_shift <= s1_shift;
             tok_mac   <= s1_mac;
             tok_first <= s1_first;
-            tok_last  <= s1_last;
+            tok_drain  <= s1_drain;
             tok_load  <= s1_load;
             tok_cap   <= s1_cap;
+            tok_emit  <= s1_emit;
         end
     end
 
