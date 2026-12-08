@@ -32,7 +32,9 @@
 //
 // THE SRAM (same as the base design)
 //   pixel (R, C) -> bank R mod 2, address (R/2)*16 + C/4, byte C mod 4.
-//   Read in cycle t, data valid in t+1, caught in nxt at the end of t+1.
+//   Read in cycle t, data valid in t+1 and registered in image_ram.v at the
+//   end of t+1, caught in nxt at the end of t+2 (still before lane 0 is due:
+//   reads happen at tc <= 8w'+6+b, lane 0 of word w' leaves at 8w'+9+b).
 //   Bytes outside the image (row >= N or column >= N) are replaced by 0:
 //   they only meet weights 0 or invalid psums, and must not be X.
 // =============================================================================
@@ -110,20 +112,22 @@ module pixel_feeder #(
 
     reg        s1_read, s1_b, s1_bank, s1_rowok;
     reg [7:0]  s1_col;                       // column of byte 0 of the word
+    reg        s2_read, s2_b, s2_bank, s2_rowok;
+    reg [7:0]  s2_col;
     reg [31:0] nxt_a, nxt_b, cur_a, cur_b;
 
     always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) s1_read <= 1'b0;
-        else        s1_read <= rd_en;
+        if (!rst_n) begin s1_read <= 1'b0;  s2_read <= 1'b0; end
+        else        begin s1_read <= rd_en; s2_read <= s1_read; end
     end
 
     // the word with every byte outside the image set to 0
-    wire [31:0] dout = s1_bank ? dout_bank1 : dout_bank0;
+    wire [31:0] dout = s2_bank ? dout_bank1 : dout_bank0;
     reg  [31:0] masked;
     integer l;
     always @* begin
         for (l = 0; l < 4; l = l + 1)
-            masked[8*l +: 8] = (s1_rowok && (s1_col + l < {1'b0, n})) ? dout[8*l +: 8] : 8'd0;
+            masked[8*l +: 8] = (s2_rowok && (s2_col + l < {1'b0, n})) ? dout[8*l +: 8] : 8'd0;
     end
 
     // -------------------------------------------------------------------------
@@ -138,9 +142,13 @@ module pixel_feeder #(
         s1_bank  <= rd_bank;
         s1_rowok <= (img_row < n);
         s1_col   <= {word, 2'b00};
+        s2_b     <= s1_b;
+        s2_bank  <= s1_bank;
+        s2_rowok <= s1_rowok;
+        s2_col   <= s1_col;
 
-        if (s1_read) begin
-            if (s1_b) nxt_b <= masked;
+        if (s2_read) begin
+            if (s2_b) nxt_b <= masked;
             else      nxt_a <= masked;
         end
 

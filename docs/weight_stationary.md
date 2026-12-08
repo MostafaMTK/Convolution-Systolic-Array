@@ -37,6 +37,7 @@ final bits travel with each psum. 66 flip-flops per PE.
 
 ## Feeders and memories
 
+* The image RAM outputs are registered next to the macros (short macro-pin nets, antenna and timing).
 * **Pixel feeders** (one per row): each has a local clock restarted by a
   start pulse that is passed from feeder to feeder 8 cycles later (the time a
   psum needs to cross a row). Two words per stream (current / next) let each

@@ -42,10 +42,12 @@ module image_ram (
     input      [8*9-1:0] rd_addr,           // feeder f at [9*f +: 9]
 
     // ---- read data: port 0 and port 1 of each bank ---------------------------
-    output     [31:0]  p0_dout_bank0,       // -> feeders 0..3
-    output     [31:0]  p0_dout_bank1,
-    output     [31:0]  p1_dout_bank0,       // -> feeders 4..7
-    output     [31:0]  p1_dout_bank1
+    // (REGISTERED here, next to the macros: valid 2 cycles after the read,
+    //  so the long wires to the feeders start at a flip-flop, not a macro pin)
+    output reg [31:0]  p0_dout_bank0,       // -> feeders 0..3
+    output reg [31:0]  p0_dout_bank1,
+    output reg [31:0]  p1_dout_bank0,       // -> feeders 4..7
+    output reg [31:0]  p1_dout_bank1
 );
 
     // -------------------------------------------------------------------------
@@ -95,16 +97,29 @@ module image_ram (
     // Power pins (vccd1/vssd1) exist only with USE_POWER_PINS; the flow
     // connects them (see config.json: PDN_MACRO_CONNECTIONS).
     // -------------------------------------------------------------------------
+    // macro outputs, caught on the only edge where they are valid
+    wire [31:0] m_p0_bank0, m_p0_bank1, m_p1_bank0, m_p1_bank1;
+    reg  [1:0]  p0_rd_q, p1_rd_q;           // a read was started last cycle
+
+    always @(posedge clk) begin
+        p0_rd_q <= ~p0_csb & p0_web;        // port 0 enabled and not writing
+        p1_rd_q <= ~p1_csb;
+        if (p0_rd_q[0]) p0_dout_bank0 <= m_p0_bank0;
+        if (p0_rd_q[1]) p0_dout_bank1 <= m_p0_bank1;
+        if (p1_rd_q[0]) p1_dout_bank0 <= m_p1_bank0;
+        if (p1_rd_q[1]) p1_dout_bank1 <= m_p1_bank1;
+    end
+
     sky130_sram_2kbyte_1rw1r_32x512_8 u_bank0 (
         .clk0  (clk),  .csb0 (p0_csb[0]), .web0 (p0_web[0]), .wmask0 (p0_mask[3:0]),
-        .addr0 (p0_addr[8:0]), .din0 (p0_din[31:0]), .dout0 (p0_dout_bank0),
-        .clk1  (clk),  .csb1 (p1_csb[0]), .addr1 (p1_addr[8:0]), .dout1 (p1_dout_bank0)
+        .addr0 (p0_addr[8:0]), .din0 (p0_din[31:0]), .dout0 (m_p0_bank0),
+        .clk1  (clk),  .csb1 (p1_csb[0]), .addr1 (p1_addr[8:0]), .dout1 (m_p1_bank0)
     );
 
     sky130_sram_2kbyte_1rw1r_32x512_8 u_bank1 (
         .clk0  (clk),  .csb0 (p0_csb[1]), .web0 (p0_web[1]), .wmask0 (p0_mask[7:4]),
-        .addr0 (p0_addr[17:9]), .din0 (p0_din[63:32]), .dout0 (p0_dout_bank1),
-        .clk1  (clk),  .csb1 (p1_csb[1]), .addr1 (p1_addr[17:9]), .dout1 (p1_dout_bank1)
+        .addr0 (p0_addr[17:9]), .din0 (p0_din[63:32]), .dout0 (m_p0_bank1),
+        .clk1  (clk),  .csb1 (p1_csb[1]), .addr1 (p1_addr[17:9]), .dout1 (m_p1_bank1)
     );
 
 endmodule
