@@ -1,38 +1,38 @@
 `timescale 1ns/1ps
 // =============================================================================
-// controller.v  -  job phases (FSM) + the command sequencer that drives the array
+// controller.v  -  job phases (FSM) + the segment sequencer of the WS array
 // =============================================================================
 //
-// LAYER 1: JOB PHASES (a small FSM)
-//
+// LAYER 1: JOB PHASES (unchanged from the base design)
 //    IDLE --start--> LOAD_KERNEL --> LOAD_IMAGE --> COMPUTE --> FINISH --> DONE
-//     ^   (config      (K*K/4       (N*N/4 words,   (issue all  (wait until  (done = 1
-//     |    sampled)     words)       realigned)      commands)   last word   for one
-//     +------------------------------------------------------------- sent)   cycle) --+
+//   ready = 1 only in IDLE, done = 1 only in DONE.
+//   Entering LOAD_IMAGE also starts loading kernel chunk 0 into the shadow
+//   weights (weight_feeder.v), while the image streams in.
 //
-//   ready = 1 only in IDLE (base design), done = 1 only in DONE.
+// LAYER 2: SEGMENTS
+//   A SEGMENT computes two output rows (r, r+1) with one 8x8 kernel chunk:
+//     K <= 8 : one segment per row pair  (chunk 0 = the whole kernel)
+//     K >  8 : four segments per row pair, chunks ci = 0..3
+//              (u0, v0) = (0,0), (0,8), (8,0), (8,8); chunks 0..2 leave their
+//              psums in SRAM, chunk 3 is final (rescale + output).
+//   A segment lasts L cycles (a multiple of 8): psum slot j = 0 .. L-1 enters
+//   the snake at cycle T + j; stream b = j mod 2, output column m = j / 2;
+//   slots with m >= Wout are empty (the last pixels of the rows still pass).
+//       L = 2*(Wout + 7) rounded up to a multiple of 8, at least 24
+//           (at least 88 for K > 8: the next chunk's 64 weights load during
+//            a segment, and a psum must be back in SRAM before it is needed)
 //
-// LAYER 2: DATA MOVEMENT (one command per cycle, travelling with the data)
-//   In COMPUTE the sequencer walks four nested loops and issues one command
-//   per cycle. A command becomes a token in the array (weight_feeder.v) and a
-//   pixel request in every row (pixel_feeder.v):
+// TIMELINE OF ONE SEGMENT (decision at cycle X, a multiple of 8)
+//   X+1        start pulse to pixel feeder 0 (its local clock tc = 0 at X+2)
+//   X+16       command: swap slot (empty psum with sw = 1, enters at T - 1)
+//   X+17 + j   command for slot j (psum_feeder: enters the snake at T + j,
+//              T = X + 20); K > 8: start loading the next chunk at X+17
+//   The next decision may come L cycles after this one (back to back).
 //
-//     for each band       r0 = 0, 8, 16, ...   (8 output rows)
-//       for each tile     c0 = 0, 8, 16, ...   (8 output columns)
-//         for each kernel row  u = 0 .. K-1
-//           for idx = 0 .. P-1                 (P = K+7 rounded up to a multiple of 4)
-//             idx 0..6     : shift only         (fill the 8 pixels of the row)
-//             idx 7..K+6   : shift + MAC with W[u][idx-7]
-//             idx >= K+7   : nothing            (padding, keeps the 4-cycle rhythm)
-//
-//   Per tile: K * P cycles (K=3: 36, K=16: 384). The first MAC of a tile has
-//   'first' (start the sum from 0), the last has 'last' (sum is finished).
-//
-// ROOM IN THE OUTPUT BUFFER
-//   A band may start only when the circular output buffer (1024 pixels) has
-//   room for it:  end of the band (q) <= pixels already sent + 1024.
-//   Bands also start only on a cycle that is a multiple of 4 (phase == 0), so
-//   every pixel stream keeps the 4-cycle rhythm the feeders rely on.
+// A segment starts only if:
+//   * the shadow weights of its chunk are loaded (weight feeder idle), and
+//   * for a final segment: the circular output buffer (1024 pixels) has room
+//     for both rows:  min((r+2)*Wout, Wout^2) <= pixels already sent + 1024.
 // =============================================================================
 module controller (
     input             clk,
@@ -48,8 +48,8 @@ module controller (
     output            done,
 
     // ---- job constants for the other blocks ----------------------------------
-    output            job_accept,           // the edge the job is accepted
-    output reg [6:0]  n,                    // N, K, M, s held for the whole job
+    output            job_accept,
+    output reg [6:0]  n,
     output reg [4:0]  k,
     output reg [7:0]  scale,
     output reg [4:0]  shift,
@@ -70,20 +70,26 @@ module controller (
     input      [9:0]  words_sent,
     input             all_sent,
 
-    // ---- one command per cycle (to weight_feeder and pixel_feeder 0) --------
-    output reg        cmd_shift,
-    output reg        cmd_mac,
-    output reg        cmd_first,
-    output reg        cmd_last,
-    output reg [7:0]  cmd_wi,               // weight index u*K + v
-    output reg [6:0]  cmd_row,              // r0 + u  (feeder i adds i)
-    output reg [6:0]  cmd_col,              // c0 + idx
+    // ---- weight feeder -------------------------------------------------------
+    output reg        wl_start,
+    output reg [1:0]  wl_ci,
+    input             wl_busy,
 
-    // ---- the tile whose results come out next (to output_writer) ------------
-    output reg [6:0]  tile_r0,
-    output reg [6:0]  tile_c0,
-    output reg        tile_last_in_band,
-    output reg        tile_last_band
+    // ---- pixel feeder 0: segment start -----------------------------------------
+    output reg        fd_start,
+    output reg [6:0]  fd_ra,                // r + u0
+    output reg [1:0]  fd_v0w,               // v0 / 4
+
+    // ---- psum feeder: one command per cycle ------------------------------------
+    output reg        cmd_v,
+    output reg        cmd_b,
+    output reg [5:0]  cmd_m,
+    output reg        cmd_rd,
+    output reg        cmd_f,
+    output reg        cmd_sw,
+
+    // ---- stream of the psum leaving the snake this cycle --------------------
+    output            parity
 );
 
     // =========================================================================
@@ -97,7 +103,7 @@ module controller (
                S_DONE        = 3'd5;
 
     reg  [2:0] state, next_state;
-    reg        seq_done;                    // every command of the job issued
+    wire       seq_done;
 
     assign job_accept  = (state == S_IDLE) && ready && start;
     assign load_kernel = (state == S_LOAD_KERNEL);
@@ -121,14 +127,13 @@ module controller (
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state <= S_IDLE;
-            ready <= 1'b0;                  // all handshake outputs are 0 in reset
+            ready <= 1'b0;
         end else begin
             state <= next_state;
             ready <= (next_state == S_IDLE);
         end
     end
 
-    // the configuration is sampled on the accepting edge only
     always @(posedge clk) begin
         if (job_accept) begin
             n     <= cfg_image_size;
@@ -139,9 +144,9 @@ module controller (
     end
 
     // ---- numbers that follow from the configuration --------------------------
-    wire [8:0]  k_sq       = k * k;                         // up to 256
-    wire [12:0] n_sq       = n * n;                         // up to 4096
-    wire [11:0] out_pixels = wout * wout;                   // up to 3969
+    wire [8:0]  k_sq       = k * k;
+    wire [12:0] n_sq       = n * n;
+    wire [11:0] out_pixels = wout * wout;
 
     assign wout            = n - {2'b00, k} + 7'd1;
     assign kernel_words    = (k_sq + 9'd3) >> 2;
@@ -149,101 +154,126 @@ module controller (
     assign total_words     = (out_pixels + 12'd3) >> 2;
     assign last_word_bytes = out_pixels[1:0];
 
-    wire [5:0]  stream_len = k + 6'd7;                      // fill (7) + MAC (K)
-    wire [5:0]  period     = (stream_len + 6'd3) & 6'b111100; // P: next multiple of 4
+    wire       big     = (k > 5'd8);                       // four kernel chunks
+    wire [7:0] l_raw   = ({1'b0, wout} + 8'd7 + 8'd3) & 8'hFC;  // (Wout+7) rounded up to 4
+    wire [7:0] l_round = {l_raw[6:0], 1'b0};                // 2*(...): multiple of 8
+    wire [7:0] seg_len = (big && l_round < 8'd88)  ? 8'd88 :
+                         (!big && l_round < 8'd24) ? 8'd24 : l_round;
 
     // =========================================================================
-    // Layer 2: the command sequencer
+    // Layer 2: the segment sequencer
     // =========================================================================
-    reg [6:0] r0, c0;                       // tile position (multiples of 8)
-    reg [4:0] u;                            // kernel row
-    reg [5:0] idx;                          // position inside the kernel-row stream
-    reg [7:0] wi;                           // weight index u*K + v
-    reg [1:0] phase;                        // free-running cycle count mod 4
+    reg  [2:0] phase;                       // free-running cycle count mod 8
+    assign parity = phase[0];
 
-    // ---- room for a new band in the circular output buffer -------------------
-    wire [12:0] band_end = ((r0 + 7'd8) * wout > out_pixels) ? out_pixels
-                                                             : (r0 + 7'd8) * wout;
-    wire [12:0] room_end = {words_sent, 2'b00} + 13'd1024;
+    // next segment to decide
+    reg  [6:0] nx_r;                        // first output row of the pair
+    reg  [1:0] nx_ci;                       // chunk
+    wire       seg_left = (nx_r < wout);
+    wire       nx_final = !big || (nx_ci == 2'd3);
+
+    // the decided segment waiting to start, and the current one
+    reg        pending;
+    reg  [4:0] pend_cnt;
+    reg  [6:0] pd_r, cur_r;
+    reg  [1:0] pd_ci, cur_ci;
+    reg        cur_valid;
+    reg  [7:0] j;                           // slot of the current segment
+
+    // ---- room for the final rows in the circular output buffer -------------
+    wire [12:0] pair_end = ({6'd0, nx_r} + 13'd2) * {6'd0, wout};
+    wire [12:0] band_end = (pair_end > {1'b0, out_pixels}) ? {1'b0, out_pixels} : pair_end;
+    wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
     wire        room_ok  = (band_end <= room_end);
 
-    wire band_start = (c0 == 7'd0) && (u == 5'd0) && (idx == 6'd0);
-    wire issue      = (state == S_COMPUTE) && !seq_done &&
-                      (!band_start || (room_ok && phase == 2'd0));
+    wire cur_open = cur_valid && (j < seg_len - 8'd17);    // too early for the next one
+    wire decide   = (state == S_COMPUTE) && !pending && !cur_open && (phase == 3'd0) &&
+                    seg_left && !wl_busy && !wl_start && (!nx_final || room_ok);
 
-    // ---- the command for this position ----------------------------------------
-    wire is_shift = (idx < stream_len);
-    wire is_mac   = (idx >= 6'd7) && is_shift;
-    wire is_first = is_mac && (u == 5'd0)      && (idx == 6'd7);
-    wire is_last  = is_mac && (u == k - 5'd1)  && (idx == stream_len - 6'd1);
+    assign seq_done = !seg_left && !pending && (!cur_valid || j >= seg_len);
 
-    wire last_tile_in_band = (c0 + 7'd8 >= wout);
-    wire last_band         = (r0 + 7'd8 >= wout);
+    // ---- the command of this cycle -------------------------------------------
+    wire       switch = pending && (pend_cnt == 5'd0);
+    wire [6:0] s_r    = switch ? pd_r  : cur_r;
+    wire [1:0] s_ci   = switch ? pd_ci : cur_ci;
+    wire [7:0] s_j    = switch ? 8'd0  : j;
+    wire       s_on   = switch || (cur_valid && j < seg_len);
+    wire       s_b    = s_j[0];
+    wire [6:0] s_m    = s_j[7:1];
+    wire       s_v    = s_on && (s_m < wout) && (!s_b || (s_r + 7'd1 < wout));
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            cmd_shift <= 1'b0;  cmd_mac <= 1'b0;  cmd_first <= 1'b0;  cmd_last <= 1'b0;
-            seq_done  <= 1'b0;
-            phase     <= 2'd0;
+            phase    <= 3'd0;
+            pending  <= 1'b0;
+            cur_valid <= 1'b0;
+            fd_start <= 1'b0;
+            wl_start <= 1'b0;
+            cmd_v  <= 1'b0;  cmd_rd <= 1'b0;  cmd_f <= 1'b0;  cmd_sw <= 1'b0;
         end else begin
-            phase <= phase + 2'd1;
+            phase <= phase + 3'd1;
 
-            // command outputs: a real command, or "do nothing"
-            cmd_shift <= issue && is_shift;
-            cmd_mac   <= issue && is_mac;
-            cmd_first <= issue && is_first;
-            cmd_last  <= issue && is_last;
+            // commands
+            cmd_v  <= s_v;
+            cmd_rd <= s_v && big && (s_ci != 2'd0);
+            cmd_f  <= !big || (s_ci == 2'd3);
+            cmd_sw <= pending && (pend_cnt == 5'd1);
+
+            fd_start <= decide;
+            wl_start <= (state == S_LOAD_KERNEL && kernel_done) || (switch && big);
 
             if (job_accept) begin
-                seq_done <= 1'b0;
-            end else if (issue) begin
-                // advance the four loops: idx -> u -> c0 -> r0
-                if (idx == period - 6'd1) begin
-                    if (u == k - 5'd1) begin
-                        if (last_tile_in_band && last_band)
-                            seq_done <= 1'b1;       // that was the job's last tile
-                    end
+                pending   <= 1'b0;
+                cur_valid <= 1'b0;
+            end else begin
+                if (decide)
+                    pending <= 1'b1;
+                else if (switch) begin
+                    pending   <= 1'b0;
+                    cur_valid <= 1'b1;
                 end
             end
         end
     end
 
-    // loop counters and command fields (data, no reset needed)
     always @(posedge clk) begin
+        cmd_b <= s_b;
+        cmd_m <= s_m[5:0];
+
         if (job_accept) begin
-            r0  <= 7'd0;  c0 <= 7'd0;  u <= 5'd0;  idx <= 6'd0;  wi <= 8'd0;
-        end else if (issue) begin
-            cmd_wi  <= wi;
-            cmd_row <= r0 + u;
-            cmd_col <= c0 + idx;
-
-            if (is_mac)
-                wi <= is_last ? 8'd0 : wi + 8'd1;   // weights restart every tile
-
-            if (is_last) begin                      // tell the writer which tile ends
-                tile_r0           <= r0;
-                tile_c0           <= c0;
-                tile_last_in_band <= last_tile_in_band;
-                tile_last_band    <= last_band;
+            nx_r  <= 7'd0;
+            nx_ci <= 2'd0;
+            j     <= 8'd0;
+        end else begin
+            if (decide) begin
+                pend_cnt <= 5'd16;
+                pd_r     <= nx_r;
+                pd_ci    <= nx_ci;
+                fd_ra    <= nx_r + (big && nx_ci[1] ? 7'd8 : 7'd0);
+                fd_v0w   <= {big && nx_ci[0], 1'b0};
+                // advance to the following segment
+                if (big && nx_ci != 2'd3) begin
+                    nx_ci <= nx_ci + 2'd1;
+                end else begin
+                    nx_ci <= 2'd0;
+                    nx_r  <= nx_r + 7'd2;
+                end
+            end else if (pending && pend_cnt != 5'd0) begin
+                pend_cnt <= pend_cnt - 5'd1;
             end
 
-            if (idx == period - 6'd1) begin
-                idx <= 6'd0;
-                if (u == k - 5'd1) begin
-                    u <= 5'd0;
-                    if (last_tile_in_band) begin
-                        c0 <= 7'd0;
-                        r0 <= r0 + 7'd8;            // next band
-                    end else begin
-                        c0 <= c0 + 7'd8;            // next tile in the band
-                    end
-                end else begin
-                    u <= u + 5'd1;                  // next kernel row
-                end
-            end else begin
-                idx <= idx + 6'd1;
+            if (switch) begin
+                cur_r  <= pd_r;
+                cur_ci <= pd_ci;
+                j      <= 8'd1;
+                wl_ci  <= pd_ci + 2'd1;             // load the next chunk now
+            end else if (j != 8'd255) begin
+                j <= j + 8'd1;
             end
         end
+
+        if (state == S_LOAD_KERNEL)
+            wl_ci <= 2'd0;                          // chunk 0 is loaded first
     end
 
 endmodule

@@ -1,98 +1,135 @@
 `timescale 1ns/1ps
 // =============================================================================
-// weight_feeder.v  -  turns controller commands into tokens for the array top
+// weight_feeder.v  -  loads one 8x8 kernel chunk into the shadow weights
 // =============================================================================
 //
-// A token = { weight, shift, mac, first, last }. The controller knows the
-// control bits and the weight INDEX (wi = u*K + v); this block fetches the
-// weight itself from the kernel area of the output RAM and delays the control
-// bits by the same two cycles, so weight and bits leave together.
+// CHUNKS
+//   K <= 8 : one chunk (u0, v0) = (0, 0), zero-padded to 8 x 8.
+//   K >  8 : four chunks, ci = 0..3:  u0 = 8*ci[1], v0 = 8*ci[0].
+//   PE at snake position s = 8i + p needs W[u0+i][v0+p] (0 outside the kernel).
 //
-// SAME THREE STAGES AS A PIXEL FEEDER
-//   S0  command arrives. If wi is lane 0 of a kernel word, start a read of
-//       kernel word wi/4  (kernel word k lives in output-RAM bank k mod 2,
-//       address 128 + k/2: the kernel area above the output buffer).
-//   S1  the SRAM is reading; on the edge at the end of S1: word_q <= dout.
-//   S2  token leaves: weight = byte (wi mod 4) of word_q.
+// THE KERNEL IN THE OUTPUT RAM (written row-aligned by input_side.v)
+//   kernel row u, word j (weights 4j..4j+3):  bank u mod 2,
+//   address 128 + (u/2)*4 + j.   So the 8 weights of chunk row i are exactly
+//   2 words: j = v0/4 and v0/4 + 1.
 //
-// The weights are read in order 0, 1, 2, ... K*K-1 for every tile (gaps of
-// fill tokens in between do not matter: the word waits in word_q). The
-// weight reads have priority on port 1 of the output RAM; the output side
-// simply waits for a free cycle (see output_side.v).
+// TOKENS
+//   Word n = 0..15 of the chunk (i = n/2, j = v0/4 + n mod 2) gives 4 tokens,
+//   one per cycle: weight of lane l with tag s = 4n + l. The token travels
+//   the snake and stops at position s (pe.v). Order and gaps do not matter.
+//
+// PIPELINE
+//   Reads go through port 1 of the output RAM; the psum reads have priority
+//   (psum_rd_*), so a read waits for a free cycle of its bank. A 2-word
+//   buffer keeps the tokens flowing at one per cycle.
+//   Read in cycle t -> data in t+1 -> into the buffer at the end of t+1.
 // =============================================================================
 module weight_feeder (
     input             clk,
     input             rst_n,
+    input      [4:0]  k,                    // K
 
-    // ---- command from the controller (stage S0) -----------------------------
-    input             cmd_shift,
-    input             cmd_mac,
-    input             cmd_first,
-    input             cmd_last,
-    input      [7:0]  cmd_wi,               // weight index u*K + v (0..255)
+    // ---- load command (one-cycle pulse) ----------------------------------------
+    input             start,
+    input      [1:0]  ci,                   // chunk index
+    output            busy,                 // tokens still to come
 
-    // ---- read request to port 1 of the output RAM (stage S0) ----------------
+    // ---- port 1 of the output RAM -----------------------------------------------
+    input             psum_rd_en,           // the psum feeder reads this cycle ...
+    input             psum_rd_bank,         // ... from this bank (priority)
     output            rd_en,
     output            rd_bank,
     output     [7:0]  rd_addr,
-
-    // ---- port-1 read data of both output-RAM banks (stage S1) ---------------
     input      [31:0] dout_bank0,
     input      [31:0] dout_bank1,
 
-    // ---- token for the top row of the array (stage S2) ----------------------
-    output     [7:0]  tok_w,
-    output reg        tok_shift,
-    output reg        tok_mac,
-    output reg        tok_first,
-    output reg        tok_last
+    // ---- weight token for the snake entry ----------------------------------
+    output reg [7:0]  tok_w,
+    output reg [5:0]  tok_tag,
+    output reg        tok_v
 );
 
-    // -------------------------------------------------------------------------
-    // S0: which kernel word holds weight wi?
-    // -------------------------------------------------------------------------
-    wire [5:0] kword = cmd_wi[7:2];                  // wi / 4   (0..63)
+    reg  [3:0]  u0;                         // 0 or 8
+    reg  [1:0]  v0w;                        // v0 / 4: 0 or 2
+    reg  [4:0]  rd_n;                       // next word to read (16 = all read)
+    reg  [3:0]  em_n;                       // word being emitted
+    reg  [1:0]  lane;
+    reg  [1:0]  cnt;                        // words in the buffer
+    reg  [31:0] b0, b1;                     // b0 = head
+    reg         s1_v;
+    reg  [3:0]  s1_n;
 
-    assign rd_en   = cmd_mac && (cmd_wi[1:0] == 2'd0);
-    assign rd_bank = kword[0];
-    assign rd_addr = 8'd128 + kword[5:1];            // kernel area: 128..159
+    // ---- read request --------------------------------------------------------
+    wire [3:0] rd_u  = u0 + {1'b0, rd_n[3:1]};
+    wire [1:0] rd_j  = v0w + {1'b0, rd_n[0]};
+    wire       want  = !rd_n[4] && ({1'b0, cnt} + {2'd0, s1_v} < 3'd2);
 
-    // -------------------------------------------------------------------------
-    // S1 / S2 pipeline: the control bits wait for their weight
-    // -------------------------------------------------------------------------
-    reg        s1_read, s1_bank;
-    reg [1:0]  s1_lane, s2_lane;
-    reg        s1_shift, s1_mac, s1_first, s1_last;
-    reg [31:0] word_q;
+    assign rd_bank = rd_u[0];
+    assign rd_addr = 8'd128 + {3'd0, rd_u[3:1], rd_j};
+    assign rd_en   = want && !(psum_rd_en && psum_rd_bank == rd_u[0]);
+
+    // ---- the word read last cycle, weights outside the kernel set to 0 ----
+    wire [3:0]  s1_u = u0 + {1'b0, s1_n[3:1]};
+    wire [31:0] dout = s1_u[0] ? dout_bank1 : dout_bank0;
+    wire [4:0]  s1_v0 = {v0w, 2'b00} + {2'd0, s1_n[0], 2'b00};   // column of lane 0
+    reg  [31:0] masked;
+    integer l;
+    always @* begin
+        for (l = 0; l < 4; l = l + 1)
+            masked[8*l +: 8] = ({1'b0, s1_u} < k && s1_v0 + l < k) ? dout[8*l +: 8] : 8'd0;
+    end
+
+    wire push = s1_v;
+    wire pop  = (cnt != 2'd0) && (lane == 2'd3);
+
+    assign busy = !rd_n[4] || s1_v || (cnt != 2'd0);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            s1_read   <= 1'b0;
-            s1_shift  <= 1'b0;  s1_mac  <= 1'b0;  s1_first  <= 1'b0;  s1_last  <= 1'b0;
-            tok_shift <= 1'b0;  tok_mac <= 1'b0;  tok_first <= 1'b0;  tok_last <= 1'b0;
+            rd_n  <= 5'd16;
+            em_n  <= 4'd0;
+            lane  <= 2'd0;
+            cnt   <= 2'd0;
+            s1_v  <= 1'b0;
+            tok_v <= 1'b0;
+        end else if (start) begin
+            rd_n  <= 5'd0;
+            em_n  <= 4'd0;
+            lane  <= 2'd0;
+            cnt   <= 2'd0;
+            s1_v  <= 1'b0;
+            tok_v <= 1'b0;
         end else begin
-            // S0 -> S1
-            s1_read   <= rd_en;
-            s1_shift  <= cmd_shift;
-            s1_mac    <= cmd_mac;
-            s1_first  <= cmd_first;
-            s1_last   <= cmd_last;
-            // S1 -> S2
-            tok_shift <= s1_shift;
-            tok_mac   <= s1_mac;
-            tok_first <= s1_first;
-            tok_last  <= s1_last;
+            s1_v <= rd_en;
+            if (rd_en) rd_n <= rd_n + 5'd1;
+            cnt <= cnt + {1'b0, push} - {1'b0, pop};
+            tok_v <= (cnt != 2'd0);
+            if (cnt != 2'd0) begin
+                lane <= lane + 2'd1;
+                if (lane == 2'd3) em_n <= em_n + 4'd1;
+            end
         end
     end
 
     always @(posedge clk) begin
-        s1_bank <= rd_bank;
-        s1_lane <= cmd_wi[1:0];
-        s2_lane <= s1_lane;
-        if (s1_read)                                 // catch the kernel word
-            word_q <= s1_bank ? dout_bank1 : dout_bank0;
-    end
+        if (start) begin
+            u0  <= {ci[1], 3'b000};
+            v0w <= {ci[0], 1'b0};
+        end
+        s1_n <= rd_n[3:0];
 
-    assign tok_w = word_q[8*s2_lane +: 8];
+        // token out
+        tok_w   <= b0[8*lane +: 8];
+        tok_tag <= {em_n, lane};
+
+        // the 2-word buffer
+        if (pop) begin
+            b0 <= (cnt == 2'd2) ? b1 : masked;
+            if (push && cnt == 2'd2) b1 <= masked;
+        end else if (push) begin
+            if (cnt == 2'd0) b0 <= masked;
+            else             b1 <= masked;
+        end
+    end
 
 endmodule

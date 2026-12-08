@@ -18,8 +18,8 @@
 //   for a full-speed variant).
 //
 // SHARING PORT 1
-//   The weight feeder also reads port 1 and has priority: if it reads the
-//   same bank in this cycle, the output side just waits one cycle.
+//   The psum and weight feeders also read port 1 and have priority: if one of
+//   them reads the same bank in this cycle (port_busy), the output side waits.
 //
 // LAST WORD
 //   The handout wants the unused bytes of the last word to be 0. The buffer
@@ -39,8 +39,7 @@ module output_side (
     input      [9:0]  words_ready,
 
     // ---- port 1 of the output RAM --------------------------------------------
-    input             weight_rd_en,         // the weight feeder reads this cycle ...
-    input             weight_rd_bank,       // ... from this bank
+    input      [1:0]  port_busy,            // bank b of port 1 is taken this cycle
     output            rd_en,
     output            rd_bank,
     output     [7:0]  rd_addr,
@@ -64,7 +63,7 @@ module output_side (
 
     wire       transfer    = out_valid && out_ready;
     wire       reg_free    = !out_valid || transfer;     // free by the end of this cycle
-    wire       port_taken  = weight_rd_en && (weight_rd_bank == next_word[0]);
+    wire       port_taken  = port_busy[next_word[0]];
 
     // start a read when: there is a complete word, nothing in flight,
     // the output register will be free, and the weight feeder leaves the bank

@@ -3,10 +3,11 @@
 // input_side.v  -  accepts the input stream: kernel words, then image words
 // =============================================================================
 //
-// KERNEL  (ceil(K*K/4) words)
-//   Written as they come into the kernel area of the output RAM:
-//   kernel word k -> bank k mod 2, address 128 + k/2.
-//   The weight feeder later reads weight wi from byte wi mod 4 of word wi/4.
+// KERNEL  (ceil(K*K/4) words)  -  through the same row realigner (rows of K)
+//   Each kernel row starts on its own word in the kernel area of the output RAM:
+//       weight W[u][v] -> bank u mod 2, address 128 + (u/2)*4 + v/4, byte v mod 4
+//   so the 8 weights of one row of a kernel chunk are exactly 2 words
+//   (weight_feeder.v). The writes go to the output RAM instead of the image RAM.
 //
 // IMAGE  (ceil(N*N/4) words)  -  the ROW REALIGNER
 //   The image arrives packed continuously: pixel p = R*N + C sits in word p/4.
@@ -59,13 +60,10 @@ module input_side (
     input             in_valid,
     output            in_ready,
 
-    // ---- kernel write -> port 0 of the output RAM ---------------------------
-    output            k_wr_en,
-    output            k_wr_bank,
-    output     [7:0]  k_wr_addr,
-    output     [31:0] k_wr_data,
+    input      [4:0]  k,                    // K
 
-    // ---- image writes -> port 0 of the image RAM (A: current, B: pending tail)
+    // ---- writes (A: current, B: pending tail): to the output RAM (kernel area)
+    //      while load_kernel, to the image RAM while load_image
     output            ia_en,
     output            ia_bank,
     output     [8:0]  ia_addr,
@@ -88,21 +86,13 @@ module input_side (
     reg  [6:0]  k_count;                    // kernel words received
     reg  [10:0] i_count;                    // image  words received
 
-    assign kernel_done = (k_count == kernel_words);
+    wire   kernel_in   = (k_count == kernel_words);
     wire   image_in    = (i_count == image_words);
 
-    assign in_ready = (load_kernel && !kernel_done) || (load_image && !image_in);
+    assign in_ready = (load_kernel && !kernel_in) || (load_image && !image_in);
     wire   take     = in_valid && in_ready;             // a word is transferred
     wire   take_k   = take && load_kernel;
     wire   take_i   = take && load_image;
-
-    // -------------------------------------------------------------------------
-    // Kernel: straight into the kernel area
-    // -------------------------------------------------------------------------
-    assign k_wr_en   = take_k;
-    assign k_wr_bank = k_count[0];
-    assign k_wr_addr = 8'd128 + k_count[6:1];
-    assign k_wr_data = in_data;
 
     // -------------------------------------------------------------------------
     // Image: the row realigner
@@ -113,8 +103,12 @@ module input_side (
     reg         finished;                   // the last row is complete
     wire [1:0]  held = col[1:0];            // how many bytes are in 'hold'
 
+    // row length: K for the kernel, N for the image
+    wire [6:0]  len         = load_kernel ? {2'b00, k} : n;
+    wire        take_r      = take_k || take_i;
+
     // pixels of this word that belong to row R (the rest start row R+1)
-    wire [6:0]  left_in_row = n - col;                      // 1 .. N
+    wire [6:0]  left_in_row = len - col;                      // 1 .. N
     wire        row_ends    = (left_in_row <= 7'd4);
     wire [2:0]  m           = row_ends ? left_in_row[2:0] : 3'd4;
     wire [3:0]  bytes_now   = held + m;                     // bytes for row R: 1..7
@@ -123,10 +117,11 @@ module input_side (
     wire [55:0] combined = ({24'd0, in_data} << (8 * held)) | {32'd0, hold};
 
     // where row R, word col/4 lives
-    wire [8:0]  word_addr = {row[6:1], 4'b0000} + col[6:2];
+    wire [8:0]  word_addr = load_kernel ? (9'd128 + {4'd0, row[3:1], col[3:2]})
+                                        : ({row[6:1], 4'b0000} + col[6:2]);
 
     // write A: the first (full or final partial) word of row R
-    assign ia_en   = take_i && !finished;
+    assign ia_en   = take_r && !finished;
     assign ia_bank = row[0];
     assign ia_addr = word_addr;
     assign ia_data = combined[31:0];
@@ -147,7 +142,8 @@ module input_side (
     assign ib_data = pend_data;
     assign ib_mask = pend_mask;
 
-    assign image_done = image_in && !pend_en;
+    assign kernel_done = kernel_in && !pend_en;
+    assign image_done  = image_in  && !pend_en;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -158,7 +154,7 @@ module input_side (
             finished <= 1'b0;
             pend_en  <= 1'b0;
             hold     <= 24'd0;
-        end else if (job_accept) begin
+        end else if (job_accept || (load_kernel && kernel_done)) begin
             k_count  <= 7'd0;
             i_count  <= 11'd0;
             row      <= 7'd0;
@@ -171,9 +167,9 @@ module input_side (
             if (take_i) i_count <= i_count + 11'd1;
 
             // the pending tail is written in the cycle after it was made
-            pend_en <= take_i && !finished && row_ends && (bytes_now > 4'd4);
+            pend_en <= take_r && !finished && row_ends && (bytes_now > 4'd4);
 
-            if (take_i && !finished) begin
+            if (take_r && !finished) begin
                 // bytes of row R that do not fill a word wait in 'hold'
                 hold <= row_ends ? (in_data >> (8 * m))       // first 4-m pixels of row R+1
                                  : combined[55:32];            // 'held' bytes stay behind
@@ -181,7 +177,7 @@ module input_side (
                 if (!row_ends) begin
                     // all 4 pixels stay in row R
                     col <= col + 7'd4;
-                end else if (row == n - 7'd1) begin
+                end else if (row == len - 7'd1) begin
                     // last pixel of the image: drop the padding bytes
                     finished <= 1'b1;
                 end else begin
@@ -195,7 +191,7 @@ module input_side (
 
     // data registers (no reset needed)
     always @(posedge clk) begin
-        if (take_i && !finished) begin
+        if (take_r && !finished) begin
             // tail of row R: bytes 4 .. bytes_now-1 of 'combined'
             pend_bank <= row[0];
             pend_addr <= word_addr + 9'd1;
