@@ -166,7 +166,9 @@ module output_side (
         end
         if (do_flush)
             in_flush <= 1'b1;
-        if (in_flight)
+        if (job_accept)
+            hold <= 24'd0;                              // ORed into the next word: must start at 0
+        else if (in_flight)
             hold <= emit ? combined[55:32] : combined[23:0];
 
         if (transfer && skid_valid)
