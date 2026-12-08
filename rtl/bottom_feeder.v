@@ -33,7 +33,7 @@ module bottom_feeder (
     // ---- command at the end of the feeder chain (8 cycles after issue) ------
     input             cmd_bot,              // v = 0 of a kernel row u < K-1
     input             cmd_cap,              // v = 1 of a kernel row u < K-1
-    input      [6:0]  cmd_row,              // r0 + u
+    input      [4:0]  cmd_slot,             // ring slot of row r0 + u
     input      [6:0]  cmd_col,              // c0 + 7 on cmd_bot, c0 + 8 on cmd_cap
 
     // ---- read requests (port 0 / port 1 of bank 'rd_bank') ------------------
@@ -51,15 +51,17 @@ module bottom_feeder (
     output     [63:0] pixels
 );
 
-    wire [6:0] image_row = cmd_row + 7'd8;          // R = r0 + u + 8
+    // ring slot of R = r0 + u + 8 (mod 24)
+    wire [5:0] slot_sum  = {1'b0, cmd_slot} + 6'd8;
+    wire [4:0] slot      = (slot_sum >= 6'd24) ? slot_sum[4:0] - 5'd24 : slot_sum[4:0];
     wire [6:0] c7        = cmd_bot ? cmd_col : cmd_col - 7'd1;   // c0 + 7 in both cases
     wire [3:0] word0     = {c7[6:3], 1'b0};         // c0 / 4      (c0 = multiple of 8)
 
-    assign rd_bank  = image_row[0];
+    assign rd_bank  = slot[0];
     assign rd0_en   = cmd_bot && !small_k;                       // word 1, K >= 5
     assign rd1_en   = cmd_bot || (cmd_cap && small_k);           // word 0 (then word 1)
-    assign rd0_addr = {image_row[4:1], word0[3:1], 1'b1};          // ring slot, word 1
-    assign rd1_addr = {image_row[4:1], word0[3:1], !cmd_bot};      // word 0 (word 1 on cap)
+    assign rd0_addr = {slot[4:1], word0[3:1], 1'b1};          // word 1
+    assign rd1_addr = {slot[4:1], word0[3:1], !cmd_bot};      // word 0 (word 1 on cap)
 
     reg        s1_lo, s1_hi0, s1_hi1, s1_bank;
     reg [31:0] lo_q, hi_q;

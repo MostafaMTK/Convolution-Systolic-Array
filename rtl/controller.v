@@ -42,8 +42,9 @@
 //   to the commands: the 8 rows of sums leave through the top row (pe.v).
 //
 // ROOM IN THE OUTPUT BUFFER
-//   A band may start only when the circular output buffer (1024 pixels) has
-//   room for it:  end of the band (q) <= pixels already sent + 1024.
+//   The output buffer has 16 row slots (two bands, out_ram.v). A band may
+//   start only when the band two before it has been read out:
+//   r0 <= rows_read + 8.
 //   Kernel rows start only on a cycle that is a multiple of 4 (phase == 0),
 //   so every pixel stream keeps the 4-cycle rhythm the feeders rely on.
 // =============================================================================
@@ -69,7 +70,6 @@ module controller (
     output     [6:0]  wout,                 // N - K + 1
     output     [6:0]  kernel_words,         // ceil(K*K/4)
     output     [9:0]  total_words,          // ceil(Wout^2/4)
-    output     [1:0]  last_word_bytes,      // Wout^2 mod 4
 
     // ---- phase flags -------------------------------------------------------------
     output            load_kernel,
@@ -81,7 +81,7 @@ module controller (
     input             image_done,           // every image row is written
     input      [6:0]  rows_done,            // image rows 0 .. rows_done-1 are written
     output reg [6:0]  free_row,             // rows below this are no longer read
-    input      [9:0]  words_sent,
+    input      [6:0]  rows_read,            // output rows read out of the buffer
     input             all_sent,
 
     // ---- one command per cycle (to weight_feeder and pixel_feeder 0) --------
@@ -93,8 +93,9 @@ module controller (
     output reg        cmd_load,             // x <- shadow (kernel rows 1..K-1, v = 0)
     output reg        cmd_cap,              // shadow <- pixel below (v = 1)
     output reg        cmd_bot,              // bottom feeder reads row r0+u+8 (v = 0)
-    output reg [7:0]  cmd_wi,               // weight index u*K + v
-    output reg [6:0]  cmd_row,              // r0 + u  (feeder i adds i)
+    output reg [1:0]  cmd_lane,             // weight u*K + v is byte (u*K + v) mod 4 ...
+    output reg        cmd_pop,              // ... and the last one used from its word (MAC)
+    output reg [4:0]  cmd_slot,             // ring slot of image row r0 + u (feeder i adds i)
     output reg [6:0]  cmd_col               // column of the pixel shifted in
 );
 
@@ -168,7 +169,6 @@ module controller (
     assign kernel_words    = kernel_words_r;
     assign wout            = wout_r;
     assign total_words     = total_words_r;
-    assign last_word_bytes = out_pixels[1:0];
 
 
     // =========================================================================
@@ -200,13 +200,13 @@ module controller (
         len0 <= (s0_k + {1'b0, k} + 6'd10) & 6'b111100;             // roundup4(s0 + K + 7)
     end
 
-    // ---- room for a new band in the circular output buffer -------------------
-    // end of the band = min((r0 + 8) * Wout, Wout^2) <= pixels sent + 1024.
-    // (r0 + 8) * Wout is kept as a running sum (no multiplier); the min is
-    // taken in the compare, so Wout^2 is only read once it has settled.
-    reg  [12:0] band_end;
-    wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
-    wire        room_ok  = (band_end <= room_end) || ({1'b0, out_pixels} <= room_end);
+    // ---- room for a new band in the output buffer (16 row slots) -------------
+    wire        room_ok  = ({1'b0, r0} <= {1'b0, rows_read} + 8'd8);
+
+    // ---- ring slot of image row r0 + u (image ring of 24 rows) ---------------
+    reg  [4:0]  r0_slot;                    // r0 mod 24
+    wire [5:0]  slot_sum = {1'b0, r0_slot} + {1'b0, u};
+    wire [4:0]  slot     = (slot_sum >= 6'd24) ? slot_sum[4:0] - 5'd24 : slot_sum[4:0];
 
     wire row0     = (u == 5'd0);
     wire lastrow  = (u == km1);
@@ -252,7 +252,7 @@ module controller (
         if (!rst_n) begin
             cmd_shift <= 1'b0;  cmd_mac <= 1'b0;  cmd_first <= 1'b0;
             cmd_load  <= 1'b0;  cmd_cap <= 1'b0;  cmd_bot   <= 1'b0;
-            cmd_drain <= 1'b0;  cmd_emit <= 1'b0;  drain_cnt <= 4'd0;
+            cmd_drain <= 1'b0;  cmd_emit <= 1'b0;  drain_cnt <= 4'd0;  cmd_pop <= 1'b0;
             seq_done  <= 1'b0;
             phase     <= 2'd0;
         end else begin
@@ -272,6 +272,7 @@ module controller (
             cmd_load  <= issue && is_load;
             cmd_cap   <= issue && is_cap;
             cmd_bot   <= issue && is_bot;
+            cmd_pop   <= issue && is_mac && (wi[1:0] == 2'd3 || is_last);
 
             if (job_accept) begin
                 seq_done <= 1'b0;
@@ -304,17 +305,12 @@ module controller (
 
     // loop counters and command fields (data, no reset needed)
     always @(posedge clk) begin
-        // (r0 + 8) * Wout: 8 * Wout while loading the kernel, + 8 * Wout per band
-        if (state != S_COMPUTE)
-            band_end <= {3'd0, wout_r, 3'b000};
-        else if (issue && row_end && lastrow && last_tile_in_band)
-            band_end <= band_end + {3'd0, wout_r, 3'b000};
-
         if (job_accept) begin
             r0  <= 7'd0;  c0 <= 7'd0;  u <= 5'd0;  idx <= 6'd0;  wi <= 8'd0;
+            r0_slot <= 5'd0;
         end else if (issue) begin
-            cmd_wi  <= wi;
-            cmd_row <= r0 + {2'b00, u};
+            cmd_lane <= wi[1:0];
+            cmd_slot <= slot;
             cmd_col <= col;
 
             if (is_mac)
@@ -327,6 +323,7 @@ module controller (
                     if (last_tile_in_band) begin
                         c0 <= 7'd0;
                         r0 <= r0 + 7'd8;            // next band
+                        r0_slot <= (r0_slot >= 5'd16) ? r0_slot - 5'd16 : r0_slot + 5'd8;
                     end else begin
                         c0 <= c0 + 7'd8;            // next tile in the band
                     end

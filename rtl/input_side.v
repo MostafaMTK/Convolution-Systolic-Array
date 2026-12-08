@@ -4,17 +4,21 @@
 // =============================================================================
 //
 // KERNEL  (ceil(K*K/4) words)
-//   Written as they come into the kernel area of the output RAM:
-//   kernel word k -> bank k mod 2, address 128 + k/2.
+//   Written as they come into the kernel area of BOTH image RAM banks:
+//   kernel word k -> address 192 + k (image_ram.v).
 //   The weight feeder later reads weight wi from byte wi mod 4 of word wi/4.
 //
 // IMAGE  (ceil(N*N/4) words)  -  the ROW REALIGNER
 //   The image arrives packed continuously: pixel p = R*N + C sits in word p/4.
 //   When N is not a multiple of 4, a word can hold the end of one row and the
 //   start of the next. The feeders want every row to START on a word, so each
-//   row is stored at its own slot of 16 words (64 pixels):
+//   row is stored at its own slot of 16 words (64 pixels), in a ring of 24:
 //
-//       image RAM word of pixel (R, C) = bank R mod 2, address (R/2)*16 + C/4
+//       image RAM word of pixel (R, C) = bank R mod 2, address (R mod 24)/2*16 + C/4
+//
+//   Row R is written only when row R-24 is no longer read (free_row) and only
+//   in cycles where no feeder reads port 0 of its bank (p0_busy): the image
+//   arrives while the array computes.
 //
 //   The realigner keeps up to 3 bytes ('hold') that do not yet fill a word of
 //   the current row, and joins them with the next 4 incoming bytes:
@@ -60,10 +64,9 @@ module input_side (
     input             in_valid,
     output            in_ready,
 
-    // ---- kernel write -> port 0 of the output RAM ---------------------------
+    // ---- kernel write -> kernel area of both image RAM banks ---------------
     output            k_wr_en,
-    output            k_wr_bank,
-    output     [7:0]  k_wr_addr,
+    output     [5:0]  k_wr_word,
     output     [31:0] k_wr_data,
 
     // ---- image writes -> port 0 of the image RAM (A: current, B: pending tail)
@@ -102,8 +105,7 @@ module input_side (
     // Kernel: straight into the kernel area
     // -------------------------------------------------------------------------
     assign k_wr_en   = take_k;
-    assign k_wr_bank = k_count[0];
-    assign k_wr_addr = 8'd128 + k_count[6:1];
+    assign k_wr_word = k_count[5:0];
     assign k_wr_data = in_data;
 
     // -------------------------------------------------------------------------
@@ -116,11 +118,11 @@ module input_side (
     wire [1:0]  held = col[1:0];            // how many bytes are in 'hold'
 
     // An image word is taken only when it can be written in this cycle:
-    //   * its row has a free slot in the ring (row R - 32 is no longer read),
+    //   * its row has a free slot in the ring (row R - 24 is no longer read),
     //   * port 0 of its bank is not read by a feeder in this cycle,
     //   * a pending tail (of the previous row, other bank) is not blocked.
     wire   pend_blocked;
-    wire   ring_room  = ((row - free_row) < 7'd32);
+    wire   ring_room  = ((row - free_row) < 7'd24);
     assign image_ok   = load_image && !image_in && ring_room && !p0_busy[row[0]] && !pend_blocked;
 
 
@@ -134,11 +136,12 @@ module input_side (
     wire [55:0] combined = ({24'd0, in_data} << (8 * held)) | {32'd0, hold};
 
     // where row R, word col/4 lives
-    wire [7:0]  word_addr = {row[4:1], col[5:2]};           // ring slot R mod 32
+    reg  [4:0]  slot;                                       // R mod 24 (ring slot)
+    wire [7:0]  word_addr = {slot[4:1], col[5:2]};
 
     // write A: the first (full or final partial) word of row R
     assign ia_en   = take_i && !finished;
-    assign ia_bank = row[0];
+    assign ia_bank = row[0];                                // = slot[0] (24 is even)
     assign ia_addr = word_addr;
     assign ia_data = combined[31:0];
     assign ia_mask = (bytes_now >= 4'd4) ? 4'b1111 :        // full word
@@ -168,6 +171,7 @@ module input_side (
         if (!rst_n) begin
             k_count  <= 7'd0;
             row      <= 7'd0;
+            slot     <= 5'd0;
             col      <= 7'd0;
             finished <= 1'b0;
             pend_en  <= 1'b0;
@@ -175,6 +179,7 @@ module input_side (
         end else if (job_accept) begin
             k_count  <= 7'd0;
             row      <= 7'd0;
+            slot     <= 5'd0;
             col      <= 7'd0;
             finished <= 1'b0;
             pend_en  <= 1'b0;
@@ -202,7 +207,8 @@ module input_side (
                     finished <= 1'b1;
                 end else begin
                     // row R ends here: the remaining 4-m pixels start row R+1
-                    row <= row + 7'd1;
+                    row  <= row + 7'd1;
+                    slot <= (slot == 5'd23) ? 5'd0 : slot + 5'd1;
                     col <= {4'd0, 3'd4 - m};
                 end
             end

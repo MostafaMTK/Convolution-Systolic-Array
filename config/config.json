@@ -49,7 +49,7 @@
     "ERROR_ON_MAGIC_DRC": false,
     "ERROR_ON_KLAYOUT_DRC": false,
 
-    "//": "The four SRAM macros (4 x 1 KB = 4 KB): image ring u_img.u_bank0/1, output buffer + kernel u_out_ram.u_bank0/1. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
+    "//": "The three SRAM macros (3 x 1 KB = 3 KB): image ring + kernel u_img.u_bank0/1, output buffer u_out_ram.u_bank0. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
     "MACROS": {
         "sky130_sram_1kbyte_1rw1r_32x256_8": {
             "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"],
@@ -59,8 +59,7 @@
             "instances": {
                 "u_img.u_bank0":     {"location": [60, 1220],   "orientation": "N"},
                 "u_img.u_bank1":     {"location": [1760, 1220], "orientation": "FN"},
-                "u_out_ram.u_bank0": {"location": [60, 60],     "orientation": "N"},
-                "u_out_ram.u_bank1": {"location": [1760, 60],   "orientation": "FN"}
+                "u_out_ram.u_bank0": {"location": [60, 60],     "orientation": "N"}
             }
         }
     },
@@ -69,7 +68,6 @@
     "PDN_MACRO_CONNECTIONS": [
         "u_img.u_bank0 VPWR VGND vccd1 vssd1",
         "u_img.u_bank1 VPWR VGND vccd1 vssd1",
-        "u_out_ram.u_bank0 VPWR VGND vccd1 vssd1",
-        "u_out_ram.u_bank1 VPWR VGND vccd1 vssd1"
+        "u_out_ram.u_bank0 VPWR VGND vccd1 vssd1"
     ]
 }

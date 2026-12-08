@@ -19,7 +19,7 @@
 //   caught in a register (word_q) on that edge.
 //
 //     S0  command arrives. If this pixel is lane 0 of a word, start a read:
-//         bank = R mod 2, address = (R mod 32) / 2 * 16 + col / 4.
+//         bank = R mod 2, address = (R mod 24) / 2 * 16 + col / 4.
 //     S1  the SRAM is reading. On the edge at the end of S1: word_q <= dout.
 //     S2  pixel = byte 'lane' of word_q  ->  PE(i,7) loads it on this edge,
 //         together with the token entering row i.
@@ -44,14 +44,14 @@ module pixel_feeder #(
     input             cmd_shift,
     input             cmd_bot,              // only passed on (bottom feeder)
     input             cmd_cap,              // only passed on (bottom feeder)
-    input      [6:0]  cmd_row,              // r0 + u   (this feeder adds ROW)
+    input      [4:0]  cmd_slot,             // ring slot of row r0 + u (this feeder adds ROW)
     input      [6:0]  cmd_col,              // column of the pixel shifted in
 
     // ---- the same command, one cycle later, for the next feeder -------------
     output reg        next_shift,
     output reg        next_bot,
     output reg        next_cap,
-    output reg [6:0]  next_row,
+    output reg [4:0]  next_slot,
     output reg [6:0]  next_col,
 
     // ---- read request to the image RAM (stage S0) ----------------------------
@@ -70,16 +70,18 @@ module pixel_feeder #(
     // -------------------------------------------------------------------------
     // S0: address of the pixel this command asks for
     // -------------------------------------------------------------------------
-    wire [6:0] image_row = cmd_row + ROW;           // R = r0 + u + i
+    // ring slot of image row R = r0 + u + i: (slot of r0 + u) + i, mod 24
+    wire [5:0] slot_sum  = {1'b0, cmd_slot} + ROW;
+    wire [4:0] slot      = (slot_sum >= 6'd24) ? slot_sum[4:0] - 5'd24 : slot_sum[4:0];
     wire [1:0] lane      = cmd_col[1:0];            // byte inside the word
 
     // Image rows are stored word-aligned, 16 words (64 pixels) per row, in a
-    // ring of 32 rows: even rows in bank 0 and odd rows in bank 1 (image_ram.v).
+    // ring of 24 rows: even rows in bank 0 and odd rows in bank 1 (image_ram.v).
     // (Rows/columns past the image only feed PEs whose results are discarded,
     //  so the address may simply wrap.)
     assign rd_en   = cmd_shift && (lane == 2'd0);   // a new word is needed
-    assign rd_bank = image_row[0];
-    assign rd_addr = {image_row[4:1], cmd_col[5:2]};
+    assign rd_bank = slot[0];                       // = R mod 2 (24 is even)
+    assign rd_addr = {slot[4:1], cmd_col[5:2]};
 
     // -------------------------------------------------------------------------
     // S1 and S2 registers
@@ -106,7 +108,7 @@ module pixel_feeder #(
 
     always @(posedge clk) begin
         // pass the command on to the feeder of the next row
-        next_row <= cmd_row;
+        next_slot <= cmd_slot;
         next_col <= cmd_col;
 
         // S0 -> S1
