@@ -126,7 +126,7 @@ module output_writer (
                 .clk (clk), .rst_n (rst_n), .init (init),
                 .q_init (q_init), .step (step), .w_last (w_last),
                 .out_pixels (out_pixels), .total_words (total_words),
-                .px_v (((g < 2) ? rv0 : rv1) && (b2 == g[0])),
+                .px_v (((g < 2) ? rv0 : rv1) && (b2 == (g % 2))),
                 .px ((g < 2) ? rp0 : rp1),
                 .grant (grant[g]),
                 .pnd_v (pnd_v[g]), .pnd_w (pnd_w[10*g +: 10]), .pnd_d (pnd_d[32*g +: 32]),

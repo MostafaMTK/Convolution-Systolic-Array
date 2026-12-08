@@ -197,8 +197,16 @@ module controller (
     wire        room_ok  = (band_end <= room_end);
 
     wire cur_open = cur_valid && (j < seg_len - 8'd17);    // too early for the next one
+
+    // Split mode: the swap enters the second half at position 32 directly,
+    // while the weight tokens come from position 0, 32 hops further back.
+    // So the last token must have left the weight feeder >= 40 cycles
+    // before the decision (it then reaches position s by X - 40 + s, before
+    // the swap at X + 19 + s - 32).
+    reg  [5:0] wl_quiet;                    // cycles since the weight feeder went idle
+    wire       wl_ok = !wl_busy && !wl_start && (!split || wl_quiet >= 6'd40);
     wire decide   = (state == S_COMPUTE) && !pending && !cur_open && (phase == 3'd0) &&
-                    seg_left && !wl_busy && !wl_start && (!nx_final || room_ok);
+                    seg_left && wl_ok && (!nx_final || room_ok);
 
     assign seq_done = !seg_left && !pending && (!cur_valid || j >= seg_len);
 
@@ -249,6 +257,11 @@ module controller (
     end
 
     always @(posedge clk) begin
+        if (wl_busy || wl_start)
+            wl_quiet <= 6'd0;
+        else if (wl_quiet != 6'd63)
+            wl_quiet <= wl_quiet + 6'd1;
+
         cmd_b <= s_b;
         cmd_m <= s_m[5:0];
 
