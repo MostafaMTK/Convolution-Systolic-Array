@@ -89,6 +89,7 @@ jobs:
           restore-keys: run-${{ github.ref_name }}-
       - name: LibreLane flow
         id: flow
+        timeout-minutes: 330
         env:
           FROM_STEP: ${{ github.event.inputs.from_step }}
           TO_STEP: ${{ github.event.inputs.to_step }}
@@ -134,13 +135,13 @@ jobs:
           { echo "## Gate-level simulation"; echo '```'; grep -E "(PASS|FAIL|batch cycles|tests passed)" gls.log; echo '```'; cat ppa.md; } >> $GITHUB_STEP_SUMMARY
           exit $rc
       - name: Save run for resume
-        if: failure()
+        if: failure() || cancelled()
         run: |
           sudo chown -R $(id -u):$(id -g) config/runs
           python3 scripts/prune_run.py config/runs/ci
           du -sh config/runs/ci
       - name: Cache run for resume
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/cache/save@v4
         with:
           path: config/runs/ci

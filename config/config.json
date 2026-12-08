@@ -49,7 +49,7 @@
     "ERROR_ON_MAGIC_DRC": false,
     "ERROR_ON_KLAYOUT_DRC": false,
 
-    "//": "Placement: the two image macros side by side in the middle of the die (port 0 pins face down, port 1 pins face up, both towards logic; every pixel feeder muxes the two banks, so they sit close together), the output macro bottom centre with its read port facing up. In the corners (base) the bank0/bank1 read paths crossed the die.",
+    "//": "Placement as the base: macros in the corners (run 48020461497 with the image macros side by side in the die centre did not finish detailed routing in 6 h).",
     "//": "The three SRAM macros (3 x 1 KB = 3 KB): image ring + kernel u_img.u_bank0/1, output buffer u_out_ram.u_bank0. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
     "MACROS": {
         "sky130_sram_1kbyte_1rw1r_32x256_8": {
@@ -58,9 +58,9 @@
             "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_1kbyte_1rw1r_32x256_8.v"],
             "lib": {"*": ["dir::lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"]},
             "instances": {
-                "u_img.u_bank0":     {"location": [640, 650],   "orientation": "N"},
-                "u_img.u_bank1":     {"location": [1180, 650],  "orientation": "FN"},
-                "u_out_ram.u_bank0": {"location": [910, 60],    "orientation": "N"}
+                "u_img.u_bank0":     {"location": [60, 1220],   "orientation": "N"},
+                "u_img.u_bank1":     {"location": [1760, 1220], "orientation": "FN"},
+                "u_out_ram.u_bank0": {"location": [60, 60],     "orientation": "N"}
             }
         }
     },
