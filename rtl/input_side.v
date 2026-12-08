@@ -47,7 +47,9 @@ module input_side (
 
     // ---- what the controller is doing ---------------------------------------
     input             load_kernel,          // state LOAD_KERNEL
-    input             load_image,           // state LOAD_IMAGE
+    input             load_image,           // image phase (overlaps the compute)
+    input      [6:0]  free_row,             // rows below this are no longer read
+    input      [1:0]  p0_busy,              // image RAM port 0 of bank b is read now
 
     // ---- job constants -------------------------------------------------------
     input      [6:0]  n,                    // N
@@ -67,18 +69,19 @@ module input_side (
     // ---- image writes -> port 0 of the image RAM (A: current, B: pending tail)
     output            ia_en,
     output            ia_bank,
-    output     [8:0]  ia_addr,
+    output     [7:0]  ia_addr,
     output     [31:0] ia_data,
     output     [3:0]  ia_mask,
     output            ib_en,
     output            ib_bank,
-    output     [8:0]  ib_addr,
+    output     [7:0]  ib_addr,
     output     [31:0] ib_data,
     output     [3:0]  ib_mask,
 
     // ---- progress ---------------------------------------------------------------
     output            kernel_done,
-    output            image_done            // all image words in AND written
+    output            image_done,           // all image words in AND written
+    output     [6:0]  rows_done             // image rows 0 .. rows_done-1 are written
 );
 
     // -------------------------------------------------------------------------
@@ -89,7 +92,8 @@ module input_side (
     assign kernel_done = (k_count == kernel_words);
     wire   image_in;                        // the word with the last pixel is in
 
-    assign in_ready = (load_kernel && !kernel_done) || (load_image && !image_in);
+    wire   image_ok;                        // an image word can be taken now (below)
+    assign in_ready   = (load_kernel && !kernel_done) || image_ok;
     wire   take     = in_valid && in_ready;             // a word is transferred
     wire   take_k   = take && load_kernel;
     wire   take_i   = take && load_image;
@@ -111,6 +115,15 @@ module input_side (
     reg         finished;                   // the last row is complete
     wire [1:0]  held = col[1:0];            // how many bytes are in 'hold'
 
+    // An image word is taken only when it can be written in this cycle:
+    //   * its row has a free slot in the ring (row R - 32 is no longer read),
+    //   * port 0 of its bank is not read by a feeder in this cycle,
+    //   * a pending tail (of the previous row, other bank) is not blocked.
+    wire   pend_blocked;
+    wire   ring_room  = ((row - free_row) < 7'd32);
+    assign image_ok   = load_image && !image_in && ring_room && !p0_busy[row[0]] && !pend_blocked;
+
+
     // pixels of this word that belong to row R (the rest start row R+1)
     wire [6:0]  left_in_row = n - col;                      // 1 .. N
     wire        row_ends    = (left_in_row <= 7'd4);
@@ -121,7 +134,7 @@ module input_side (
     wire [55:0] combined = ({24'd0, in_data} << (8 * held)) | {32'd0, hold};
 
     // where row R, word col/4 lives
-    wire [8:0]  word_addr = {row[6:1], 4'b0000} + col[6:2];
+    wire [7:0]  word_addr = {row[4:1], col[5:2]};           // ring slot R mod 32
 
     // write A: the first (full or final partial) word of row R
     assign ia_en   = take_i && !finished;
@@ -135,11 +148,12 @@ module input_side (
     // write B: the tail of a row (written one cycle later, other bank busy-free)
     reg         pend_en;
     reg         pend_bank;
-    reg  [8:0]  pend_addr;
+    reg  [7:0]  pend_addr;
     reg  [31:0] pend_data;
     reg  [3:0]  pend_mask;
 
-    assign ib_en   = pend_en;
+    assign pend_blocked = pend_en && p0_busy[pend_bank];   // wait for a free cycle
+    assign ib_en   = pend_en && !pend_blocked;
     assign ib_bank = pend_bank;
     assign ib_addr = pend_addr;
     assign ib_data = pend_data;
@@ -147,6 +161,8 @@ module input_side (
 
     assign image_in   = finished;
     assign image_done = image_in && !pend_en;
+    // a pending tail belongs to the row before 'row'
+    assign rows_done  = image_done ? n : (pend_en ? row - 7'd1 : row);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -167,7 +183,11 @@ module input_side (
             if (take_k) k_count <= k_count + 7'd1;
 
             // the pending tail is written in the cycle after it was made
-            pend_en <= take_i && !finished && row_ends && (bytes_now > 4'd4);
+            // (or later, if a feeder reads its bank in that cycle)
+            if (take_i && !finished && row_ends && (bytes_now > 4'd4))
+                pend_en <= 1'b1;
+            else if (!pend_blocked)
+                pend_en <= 1'b0;
 
             if (take_i && !finished) begin
                 // bytes of row R that do not fill a word wait in 'hold'
@@ -194,7 +214,7 @@ module input_side (
         if (take_i && !finished) begin
             // tail of row R: bytes 4 .. bytes_now-1 of 'combined'
             pend_bank <= row[0];
-            pend_addr <= word_addr + 9'd1;
+            pend_addr <= word_addr + 8'd1;                  // same row, next word
             pend_data <= {8'd0, combined[55:32]};       // bytes 4..6, moved to lanes 0..2
             pend_mask <= (bytes_now == 4'd7) ? 4'b0111 :
                          (bytes_now == 4'd6) ? 4'b0011 : 4'b0001;

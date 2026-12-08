@@ -40,8 +40,8 @@ module bottom_feeder (
     output            rd0_en,
     output            rd1_en,
     output            rd_bank,
-    output     [8:0]  rd0_addr,
-    output     [8:0]  rd1_addr,
+    output     [7:0]  rd0_addr,
+    output     [7:0]  rd1_addr,
     input      [31:0] p0_dout_bank0,
     input      [31:0] p0_dout_bank1,
     input      [31:0] p1_dout_bank0,
@@ -54,13 +54,12 @@ module bottom_feeder (
     wire [6:0] image_row = cmd_row + 7'd8;          // R = r0 + u + 8
     wire [6:0] c7        = cmd_bot ? cmd_col : cmd_col - 7'd1;   // c0 + 7 in both cases
     wire [3:0] word0     = {c7[6:3], 1'b0};         // c0 / 4      (c0 = multiple of 8)
-    wire [8:0] row_base  = {image_row[6:1], 4'b0000};
 
     assign rd_bank  = image_row[0];
     assign rd0_en   = cmd_bot && !small_k;                       // word 1, K >= 5
     assign rd1_en   = cmd_bot || (cmd_cap && small_k);           // word 0 (then word 1)
-    assign rd0_addr = row_base + {5'd0, word0} + 9'd1;
-    assign rd1_addr = row_base + {5'd0, word0} + {8'd0, !cmd_bot};
+    assign rd0_addr = {image_row[4:1], word0[3:1], 1'b1};          // ring slot, word 1
+    assign rd1_addr = {image_row[4:1], word0[3:1], !cmd_bot};      // word 0 (word 1 on cap)
 
     reg        s1_lo, s1_hi0, s1_hi1, s1_bank;
     reg [31:0] lo_q, hi_q;

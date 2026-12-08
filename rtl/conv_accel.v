@@ -56,6 +56,8 @@ module conv_accel (
     wire [9:0]  total_words, words_sent, words_ready;
     wire [1:0]  last_word_bytes;
     wire        kernel_done, image_done, all_sent;
+    wire [6:0]  rows_done, free_row;
+    wire [1:0]  img_p0_busy;
 
     wire        cmd_shift, cmd_mac, cmd_first, cmd_last, cmd_load, cmd_cap, cmd_bot;
     wire [7:0]  cmd_wi;
@@ -72,6 +74,7 @@ module conv_accel (
         .total_words (total_words), .last_word_bytes (last_word_bytes),
         .load_kernel (load_kernel), .load_image (load_image), .out_active (out_active),
         .kernel_done (kernel_done), .image_done (image_done),
+        .rows_done (rows_done), .free_row (free_row),
         .words_sent (words_sent), .all_sent (all_sent),
         .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
         .cmd_last (cmd_last), .cmd_load (cmd_load), .cmd_cap (cmd_cap), .cmd_bot (cmd_bot),
@@ -85,13 +88,14 @@ module conv_accel (
     wire [7:0]  k_wr_addr;
     wire [31:0] k_wr_data;
     wire        ia_en, ia_bank, ib_en, ib_bank;
-    wire [8:0]  ia_addr, ib_addr;
+    wire [7:0]  ia_addr, ib_addr;
     wire [31:0] ia_data, ib_data;
     wire [3:0]  ia_mask, ib_mask;
 
     input_side u_in (
         .clk (clk), .rst_n (rst_n), .job_accept (job_accept),
         .load_kernel (load_kernel), .load_image (load_image),
+        .free_row (free_row), .p0_busy (img_p0_busy),
         .n (n), .kernel_words (kernel_words),
         .in_data (in_data), .in_valid (in_valid), .in_ready (in_ready),
         .k_wr_en (k_wr_en), .k_wr_bank (k_wr_bank), .k_wr_addr (k_wr_addr),
@@ -100,7 +104,8 @@ module conv_accel (
         .ia_mask (ia_mask),
         .ib_en (ib_en), .ib_bank (ib_bank), .ib_addr (ib_addr), .ib_data (ib_data),
         .ib_mask (ib_mask),
-        .kernel_done (kernel_done), .image_done (image_done)
+        .kernel_done (kernel_done), .image_done (image_done),
+        .rows_done (rows_done)
     );
 
     // =========================================================================
@@ -113,7 +118,7 @@ module conv_accel (
     wire [9*7-1:0]  chain_col;
 
     wire [7:0]      px_rd_en, px_rd_bank;
-    wire [8*9-1:0]  px_rd_addr;
+    wire [8*8-1:0]  px_rd_addr;
     wire [8*8-1:0]  feeder_px;
     wire [31:0]     img_p0_bank0, img_p0_bank1, img_p1_bank0, img_p1_bank1;
 
@@ -139,7 +144,7 @@ module conv_accel (
                 .next_row   (chain_row[7*(f+1) +: 7]),
                 .next_col   (chain_col[7*(f+1) +: 7]),
                 .rd_en (px_rd_en[f]), .rd_bank (px_rd_bank[f]),
-                .rd_addr (px_rd_addr[9*f +: 9]),
+                .rd_addr (px_rd_addr[8*f +: 8]),
                 // feeders 0..3 read through port 0, feeders 4..7 through port 1
                 .dout_bank0 ((f < 4) ? img_p0_bank0 : img_p1_bank0),
                 .dout_bank1 ((f < 4) ? img_p0_bank1 : img_p1_bank1),
@@ -150,7 +155,7 @@ module conv_accel (
 
     // ---- bottom feeder: "row 8" at the end of the chain -----------------------
     wire        bt_rd0_en, bt_rd1_en, bt_rd_bank;
-    wire [8:0]  bt_rd0_addr, bt_rd1_addr;
+    wire [7:0]  bt_rd0_addr, bt_rd1_addr;
     wire [63:0] bottom_px;
 
     bottom_feeder u_bottom (
@@ -173,6 +178,7 @@ module conv_accel (
         .rd_en (px_rd_en), .rd_bank (px_rd_bank), .rd_addr (px_rd_addr),
         .bt_rd0_en (bt_rd0_en), .bt_rd1_en (bt_rd1_en), .bt_rd_bank (bt_rd_bank),
         .bt_rd0_addr (bt_rd0_addr), .bt_rd1_addr (bt_rd1_addr),
+        .p0_busy (img_p0_busy),
         .p0_dout_bank0 (img_p0_bank0), .p0_dout_bank1 (img_p0_bank1),
         .p1_dout_bank0 (img_p1_bank0), .p1_dout_bank1 (img_p1_bank1)
     );

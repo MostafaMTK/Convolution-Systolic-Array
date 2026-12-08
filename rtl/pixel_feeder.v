@@ -19,7 +19,7 @@
 //   caught in a register (word_q) on that edge.
 //
 //     S0  command arrives. If this pixel is lane 0 of a word, start a read:
-//         bank = R mod 2, address = (R / 2) * 16 + col / 4.
+//         bank = R mod 2, address = (R mod 32) / 2 * 16 + col / 4.
 //     S1  the SRAM is reading. On the edge at the end of S1: word_q <= dout.
 //     S2  pixel = byte 'lane' of word_q  ->  PE(i,7) loads it on this edge,
 //         together with the token entering row i.
@@ -57,7 +57,7 @@ module pixel_feeder #(
     // ---- read request to the image RAM (stage S0) ----------------------------
     output            rd_en,
     output            rd_bank,              // image row R mod 2
-    output     [8:0]  rd_addr,              // word inside that bank
+    output     [7:0]  rd_addr,              // word inside that bank
 
     // ---- read data from this feeder's port of both banks (stage S1) ---------
     input      [31:0] dout_bank0,
@@ -73,13 +73,13 @@ module pixel_feeder #(
     wire [6:0] image_row = cmd_row + ROW;           // R = r0 + u + i
     wire [1:0] lane      = cmd_col[1:0];            // byte inside the word
 
-    // Image rows are stored word-aligned, 16 words (64 pixels) per row,
-    // even rows in bank 0 and odd rows in bank 1.
+    // Image rows are stored word-aligned, 16 words (64 pixels) per row, in a
+    // ring of 32 rows: even rows in bank 0 and odd rows in bank 1 (image_ram.v).
     // (Rows/columns past the image only feed PEs whose results are discarded,
     //  so the address may simply wrap.)
     assign rd_en   = cmd_shift && (lane == 2'd0);   // a new word is needed
     assign rd_bank = image_row[0];
-    assign rd_addr = {image_row[6:1], 4'b0000} + cmd_col[6:2];
+    assign rd_addr = {image_row[4:1], cmd_col[5:2]};
 
     // -------------------------------------------------------------------------
     // S1 and S2 registers

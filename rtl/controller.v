@@ -65,7 +65,9 @@ module controller (
 
     // ---- progress from the other blocks ------------------------------------------
     input             kernel_done,
-    input             image_done,
+    input             image_done,           // every image row is written
+    input      [6:0]  rows_done,            // image rows 0 .. rows_done-1 are written
+    output reg [6:0]  free_row,             // rows below this are no longer read
     input      [9:0]  words_sent,
     input             all_sent,
 
@@ -97,7 +99,7 @@ module controller (
 
     assign job_accept  = (state == S_IDLE) && ready && start;
     assign load_kernel = (state == S_LOAD_KERNEL);
-    assign load_image  = (state == S_LOAD_IMAGE);
+    assign load_image  = (state == S_COMPUTE);              // the input side stops at the last row
     assign out_active  = (state == S_COMPUTE) || (state == S_FINISH);
     assign done        = (state == S_DONE);
 
@@ -105,8 +107,7 @@ module controller (
         next_state = state;
         case (state)
             S_IDLE:        if (job_accept)  next_state = S_LOAD_KERNEL;
-            S_LOAD_KERNEL: if (kernel_done) next_state = S_LOAD_IMAGE;
-            S_LOAD_IMAGE:  if (image_done)  next_state = S_COMPUTE;
+            S_LOAD_KERNEL: if (kernel_done) next_state = S_COMPUTE;    // image loads while computing
             S_COMPUTE:     if (seq_done)    next_state = S_FINISH;
             S_FINISH:      if (all_sent)    next_state = S_DONE;
             S_DONE:                         next_state = S_IDLE;
@@ -183,13 +184,23 @@ module controller (
     wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
     wire        room_ok  = (band_end <= room_end);
 
-    wire band_start = (c0 == 7'd0) && (u == 5'd0) && (idx == 6'd0);
-    wire issue      = (state == S_COMPUTE) && !seq_done &&
-                      (!band_start || (room_ok && phase == 2'd0));
-
-    // ---- the command for this position ----------------------------------------
     wire row0     = (u == 5'd0);
     wire lastrow  = (u == km1);
+
+    // ---- the image rows a kernel row reads are written ---------------------
+    // kernel row u reads rows r0+u .. r0+u+7, and r0+u+8 for the shadows (u < K-1)
+    wire [7:0]  rows_needed = {1'b0, r0} + {3'b000, u} + (lastrow ? 8'd8 : 8'd9);
+    wire        rows_ok     = image_done || ({1'b0, rows_done} >= rows_needed);
+
+    // Every kernel row starts on a cycle = 0 (mod 4); it waits there until its
+    // image rows are in, and the first row of a band until the output buffer
+    // has room for the band.
+    wire row_start  = (idx == 6'd0);
+    wire band_start = (c0 == 7'd0) && (u == 5'd0) && row_start;
+    wire issue      = (state == S_COMPUTE) && !seq_done &&
+                      (!row_start || (phase == 2'd0 && rows_ok && (!band_start || room_ok)));
+
+    // ---- the command for this position ----------------------------------------
     wire row_end  = (idx == (row0 ? len0 : len) - 6'd1);
     wire is_shift = row0 ? (idx != 6'd0) && (idx <= kp7)      // fill 8 + slide K-1
                          : (idx != 6'd0) && (idx <  {1'b0, k}); // slide K-1 only
@@ -231,6 +242,27 @@ module controller (
             end else if (issue && row_end && lastrow && last_tile_in_band && last_band) begin
                 seq_done <= 1'b1;                   // that was the job's last tile
             end
+        end
+    end
+
+    // ---- rows the input side may overwrite ------------------------------------
+    // After the sequencer leaves a band, its last commands still read the image
+    // RAM for up to 10 cycles (feeder chain): free its rows 15 cycles later.
+    reg [3:0] free_wait;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            free_wait <= 4'd0;
+            free_row  <= 7'd0;
+        end else if (job_accept) begin
+            free_wait <= 4'd0;
+            free_row  <= 7'd0;
+        end else begin
+            if (issue && row_end && lastrow && last_tile_in_band)
+                free_wait <= 4'd15;
+            else if (free_wait != 4'd0)
+                free_wait <= free_wait - 4'd1;
+            if (free_wait == 4'd1)
+                free_row <= r0;                     // r0 of the band now running
         end
     end
 
