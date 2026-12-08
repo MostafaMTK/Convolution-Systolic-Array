@@ -20,6 +20,7 @@ module psum_feeder (
 
     // ---- command from the controller ------------------------------------------
     input             cmd_v,                // a real output pixel
+    input             cmd_v2,               // split mode: same for the second half
     input             cmd_b,                // stream
     input      [5:0]  cmd_m,                // output column
     input             cmd_rd,               // start from the stored psum
@@ -37,22 +38,23 @@ module psum_feeder (
     output reg [23:0] p,
     output reg        pv,
     output reg        pf,
-    output reg        sw
+    output reg        sw,
+    output reg        pv2                   // split mode: psum (0) into position 32
 );
 
     assign rd_en   = cmd_rd;
     assign rd_bank = cmd_b;
     assign rd_addr = 8'd160 + {2'd0, cmd_m};
 
-    reg d_v, d_f, d_sw, d_rd, d_b;
+    reg d_v, d_v2, d_f, d_sw, d_rd, d_b;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            d_v <= 1'b0;  d_f <= 1'b0;  d_sw <= 1'b0;  d_rd <= 1'b0;
-            pv  <= 1'b0;  pf  <= 1'b0;  sw   <= 1'b0;
+            d_v <= 1'b0;  d_f <= 1'b0;  d_sw <= 1'b0;  d_rd <= 1'b0;  d_v2 <= 1'b0;
+            pv  <= 1'b0;  pf  <= 1'b0;  sw   <= 1'b0;  pv2 <= 1'b0;
         end else begin
-            d_v <= cmd_v;  d_f <= cmd_f;  d_sw <= cmd_sw;  d_rd <= cmd_rd;
-            pv  <= d_v;    pf  <= d_f;    sw   <= d_sw;
+            d_v <= cmd_v;  d_f <= cmd_f;  d_sw <= cmd_sw;  d_rd <= cmd_rd;  d_v2 <= cmd_v2;
+            pv  <= d_v;    pf  <= d_f;    sw   <= d_sw;    pv2 <= d_v2;
         end
     end
 

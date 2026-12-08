@@ -65,9 +65,9 @@ module conv_accel (
     wire        fd_start;
     wire [6:0]  fd_ra;
     wire [1:0]  fd_v0w;
-    wire        cmd_v, cmd_b, cmd_rd, cmd_f, cmd_sw;
+    wire        cmd_v, cmd_v2, cmd_b, cmd_rd, cmd_f, cmd_sw;
     wire [5:0]  cmd_m;
-    wire        parity;
+    wire        parity, split;
 
     controller u_ctrl (
         .clk (clk), .rst_n (rst_n),
@@ -83,9 +83,9 @@ module conv_accel (
         .words_sent (words_sent), .all_sent (all_sent),
         .wl_start (wl_start), .wl_ci (wl_ci), .wl_busy (wl_busy),
         .fd_start (fd_start), .fd_ra (fd_ra), .fd_v0w (fd_v0w),
-        .cmd_v (cmd_v), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
+        .cmd_v (cmd_v), .cmd_v2 (cmd_v2), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
         .cmd_f (cmd_f), .cmd_sw (cmd_sw),
-        .parity (parity)
+        .parity (parity), .split (split)
     );
 
     // =========================================================================
@@ -123,12 +123,18 @@ module conv_accel (
     assign ch_ra[6:0]   = fd_ra;
     assign ch_v0w[1:0]  = fd_v0w;
 
+    // split mode (K <= 4): feeders 4..7 serve the second half of the snake,
+    // rows r+2.., and start together with feeder 0 (feeder 4 adds ROW = 4,
+    // so it gets r - 2).
     genvar f;
     generate
         for (f = 0; f < 8; f = f + 1) begin : feeder
+            wire       st_in  = (f == 4 && split) ? fd_start     : ch_start[f];
+            wire [6:0] ra_in  = (f == 4 && split) ? fd_ra - 7'd2 : ch_ra[7*f +: 7];
+            wire [1:0] v0w_in = (f == 4 && split) ? fd_v0w       : ch_v0w[2*f +: 2];
             pixel_feeder #(.ROW(f)) u_feeder (
                 .clk (clk), .rst_n (rst_n), .n (n),
-                .start_in (ch_start[f]), .ra_in (ch_ra[7*f +: 7]), .v0w_in (ch_v0w[2*f +: 2]),
+                .start_in (st_in), .ra_in (ra_in), .v0w_in (v0w_in),
                 .start_out (ch_start[f+1]), .ra_q (ch_ra[7*(f+1) +: 7]),
                 .v0w_q (ch_v0w[2*(f+1) +: 2]),
                 .rd_en (px_rd_en[f]), .rd_bank (px_rd_bank[f]),
@@ -159,22 +165,22 @@ module conv_accel (
     wire        ps_rd_en, ps_rd_bank, wt_rd_en, wt_rd_bank;
     wire [7:0]  ps_rd_addr, wt_rd_addr;
     wire [23:0] in_p;
-    wire        in_pv, in_pf, in_sw;
+    wire        in_pv, in_pf, in_sw, in2_pv;
     wire [7:0]  tok_w;
     wire [5:0]  tok_tag;
     wire        tok_v;
 
     psum_feeder u_pfeed (
         .clk (clk), .rst_n (rst_n),
-        .cmd_v (cmd_v), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
+        .cmd_v (cmd_v), .cmd_v2 (cmd_v2), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
         .cmd_f (cmd_f), .cmd_sw (cmd_sw),
         .rd_en (ps_rd_en), .rd_bank (ps_rd_bank), .rd_addr (ps_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
-        .p (in_p), .pv (in_pv), .pf (in_pf), .sw (in_sw)
+        .p (in_p), .pv (in_pv), .pf (in_pf), .sw (in_sw), .pv2 (in2_pv)
     );
 
     weight_feeder u_wfeed (
-        .clk (clk), .rst_n (rst_n), .k (k),
+        .clk (clk), .rst_n (rst_n), .k (k), .split (split),
         .start (wl_start), .ci (wl_ci), .busy (wl_busy),
         .psum_rd_en (ps_rd_en), .psum_rd_bank (ps_rd_bank),
         .rd_en (wt_rd_en), .rd_bank (wt_rd_bank), .rd_addr (wt_rd_addr),
@@ -185,13 +191,15 @@ module conv_accel (
     // =========================================================================
     // The 8 x 8 array
     // =========================================================================
-    wire [23:0] out_p;
-    wire        out_pv, out_pf;
+    wire [23:0] out_p, mid_p;
+    wire        out_pv, out_pf, mid_pv, mid_pf;
 
     pe_array u_array (
         .clk (clk), .rst_n (rst_n),
         .feeder_px (feeder_px),
         .in_p (in_p), .in_pv (in_pv), .in_pf (in_pf), .in_sw (in_sw),
+        .split (split), .in2_pv (in2_pv),
+        .mid_p (mid_p), .mid_pv (mid_pv), .mid_pf (mid_pf),
         .in_wt (tok_w), .in_tag (tok_tag), .in_wv (tok_v),
         .out_p (out_p), .out_pv (out_pv), .out_pf (out_pf)
     );
@@ -199,17 +207,19 @@ module conv_accel (
     // =========================================================================
     // Output writer: psums for the next chunk, or rescaled output pixels
     // =========================================================================
-    wire        w_en, w_bank;
-    wire [7:0]  w_addr;
-    wire [31:0] w_data;
-    wire [3:0]  w_mask;
+    wire        c0_en, c1_en;
+    wire [7:0]  c0_addr, c1_addr;
+    wire [31:0] c0_data, c1_data;
+    wire [3:0]  c0_mask, c1_mask;
 
     output_writer u_writer (
         .clk (clk), .rst_n (rst_n), .init (load_kernel || load_image),
+        .split (split),
         .wout (wout), .total_words (total_words), .scale (scale), .shift (shift),
-        .p (out_p), .pv (out_pv), .pf (out_pf), .parity (parity),
-        .w_en (w_en), .w_bank (w_bank), .w_addr (w_addr), .w_data (w_data),
-        .w_mask (w_mask),
+        .p0 (mid_p), .pv0 (mid_pv), .pf0 (mid_pf),
+        .p1 (out_p), .pv1 (out_pv), .pf1 (out_pf), .parity (parity),
+        .c0_en (c0_en), .c0_addr (c0_addr), .c0_data (c0_data), .c0_mask (c0_mask),
+        .c1_en (c1_en), .c1_addr (c1_addr), .c1_data (c1_data), .c1_mask (c1_mask),
         .words_ready (words_ready)
     );
 
@@ -221,13 +231,16 @@ module conv_accel (
 
     out_ram u_out_ram (
         .clk (clk),
-        .wa_en   (load_kernel ? ia_en        : w_en),
-        .wa_bank (load_kernel ? ia_bank      : w_bank),
-        .wa_addr (load_kernel ? ia_addr[7:0] : w_addr),
-        .wa_data (load_kernel ? ia_data      : w_data),
-        .wa_mask (load_kernel ? ia_mask      : w_mask),
-        .wb_en (ib_en && load_kernel), .wb_bank (ib_bank), .wb_addr (ib_addr[7:0]),
-        .wb_data (ib_data), .wb_mask (ib_mask),
+        .wa_en   (load_kernel ? ia_en        : c0_en),
+        .wa_bank (load_kernel ? ia_bank      : 1'b0),
+        .wa_addr (load_kernel ? ia_addr[7:0] : c0_addr),
+        .wa_data (load_kernel ? ia_data      : c0_data),
+        .wa_mask (load_kernel ? ia_mask      : c0_mask),
+        .wb_en   (load_kernel ? ib_en        : c1_en),
+        .wb_bank (load_kernel ? ib_bank      : 1'b1),
+        .wb_addr (load_kernel ? ib_addr[7:0] : c1_addr),
+        .wb_data (load_kernel ? ib_data      : c1_data),
+        .wb_mask (load_kernel ? ib_mask      : c1_mask),
         .ps_rd_en (ps_rd_en), .ps_rd_bank (ps_rd_bank), .ps_rd_addr (ps_rd_addr),
         .wt_rd_en (wt_rd_en), .wt_rd_bank (wt_rd_bank), .wt_rd_addr (wt_rd_addr),
         .os_rd_en (os_rd_en), .os_rd_bank (os_rd_bank), .os_rd_addr (os_rd_addr),

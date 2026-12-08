@@ -121,11 +121,17 @@ module input_side (
                                         : ({row[6:1], 4'b0000} + col[6:2]);
 
     // write A: the first (full or final partial) word of row R
+    // K = 2 is the only case where ONE word ends two rows (the whole kernel is
+    // [w00 w01 w10 w11]): it is written directly, row 0 on channel A (bank 0)
+    // and row 1 on channel B (bank 1), both at address 128.
+    wire   k2 = take_k && (k == 5'd2);
+
     assign ia_en   = take_r && !finished;
-    assign ia_bank = row[0];
-    assign ia_addr = word_addr;
-    assign ia_data = combined[31:0];
-    assign ia_mask = (bytes_now >= 4'd4) ? 4'b1111 :        // full word
+    assign ia_bank = k2 ? 1'b0 : row[0];
+    assign ia_addr = k2 ? 9'd128 : word_addr;
+    assign ia_data = k2 ? in_data : combined[31:0];
+    assign ia_mask = k2 ? 4'b0011 :
+                     (bytes_now >= 4'd4) ? 4'b1111 :        // full word
                      (bytes_now == 4'd3) ? 4'b0111 :
                      (bytes_now == 4'd2) ? 4'b0011 : 4'b0001;
 
@@ -136,11 +142,11 @@ module input_side (
     reg  [31:0] pend_data;
     reg  [3:0]  pend_mask;
 
-    assign ib_en   = pend_en;
-    assign ib_bank = pend_bank;
-    assign ib_addr = pend_addr;
-    assign ib_data = pend_data;
-    assign ib_mask = pend_mask;
+    assign ib_en   = k2 || pend_en;
+    assign ib_bank = k2 ? 1'b1 : pend_bank;
+    assign ib_addr = k2 ? 9'd128 : pend_addr;
+    assign ib_data = k2 ? {16'd0, in_data[31:16]} : pend_data;
+    assign ib_mask = k2 ? 4'b0011 : pend_mask;
 
     assign kernel_done = kernel_in && !pend_en;
     assign image_done  = image_in  && !pend_en;
@@ -167,7 +173,7 @@ module input_side (
             if (take_i) i_count <= i_count + 11'd1;
 
             // the pending tail is written in the cycle after it was made
-            pend_en <= take_r && !finished && row_ends && (bytes_now > 4'd4);
+            pend_en <= take_r && !finished && row_ends && (bytes_now > 4'd4) && !k2;
 
             if (take_r && !finished) begin
                 // bytes of row R that do not fill a word wait in 'hold'

@@ -31,6 +31,13 @@
 // Only edge PEs take data from outside: PE(0,7) (psum, weight tokens),
 // the end PE of every row (pixels). PE(7,7) delivers the psum.
 //
+// SPLIT MODE (K <= 4: only 4 kernel rows)
+//   The snake is cut in two halves of 32 PEs: position 32 (PE(4,7), right
+//   edge) takes a NEW psum from outside instead of position 31's, and
+//   position 31 (PE(3,7), right edge) delivers its psum to the outside.
+//   Each half computes its own pair of output rows: 2 outputs per cycle.
+//   (The weight tokens still run through all 64 PEs.)
+//
 // FLATTENED BUSES: everything indexed by snake position s.
 // =============================================================================
 module pe_array (
@@ -46,10 +53,19 @@ module pe_array (
     input              in_pf,
     input              in_sw,
 
+    // ---- split mode: psum entering position 32 (PE(4,7)) --------------------
+    input              split,
+    input              in2_pv,
+
     // ---- weight token entering the snake (PE(0,7)) --------------------------
     input      [7:0]   in_wt,
     input      [5:0]   in_tag,
     input              in_wv,
+
+    // ---- psum leaving position 31 (PE(3,7)), used in split mode -------------
+    output     [23:0]  mid_p,
+    output             mid_pv,
+    output             mid_pf,
 
     // ---- psum leaving the snake (PE(7,7)) -----------------------------------
     output     [23:0]  out_p,
@@ -92,6 +108,15 @@ module pe_array (
                     assign pf_in  = in_pf;  assign sw_in = in_sw;
                     assign wt_in  = in_wt;  assign tag_in = in_tag;
                     assign wv_in  = in_wv;
+                end else if (S == 32) begin : snake_mid
+                    // split mode: a new psum enters the second half here
+                    assign p_in   = split ? 24'd0  : p_q[24*31 +: 24];
+                    assign pv_in  = split ? in2_pv : pv_q[31];
+                    assign pf_in  = split ? in_pf  : pf_q[31];
+                    assign sw_in  = split ? in_sw  : sw_q[31];
+                    assign wt_in  = wt_q[8*31 +: 8];
+                    assign tag_in = tag_q[6*31 +: 6];
+                    assign wv_in  = wv_q[31];
                 end else begin : snake_prev
                     assign p_in   = p_q[24*(S-1) +: 24];
                     assign pv_in  = pv_q[S-1];
@@ -114,6 +139,10 @@ module pe_array (
             end
         end
     endgenerate
+
+    assign mid_p  = p_q[24*31 +: 24];
+    assign mid_pv = pv_q[31];
+    assign mid_pf = pf_q[31];
 
     assign out_p  = p_q[24*63 +: 24];
     assign out_pv = pv_q[63];

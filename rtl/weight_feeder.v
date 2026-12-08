@@ -6,6 +6,8 @@
 // CHUNKS
 //   K <= 8 : one chunk (u0, v0) = (0, 0), zero-padded to 8 x 8.
 //   K >  8 : four chunks, ci = 0..3:  u0 = 8*ci[1], v0 = 8*ci[0].
+//   split mode (K <= 4): both halves of the snake (rows 0..3 and 4..7) get
+//            the kernel: array row i holds kernel row i mod 4.
 //   PE at snake position s = 8i + p needs W[u0+i][v0+p] (0 outside the kernel).
 //
 // THE KERNEL IN THE OUTPUT RAM (written row-aligned by input_side.v)
@@ -28,6 +30,7 @@ module weight_feeder (
     input             clk,
     input             rst_n,
     input      [4:0]  k,                    // K
+    input             split,                // K <= 4: rows 4..7 repeat rows 0..3
 
     // ---- load command (one-cycle pulse) ----------------------------------------
     input             start,
@@ -60,7 +63,7 @@ module weight_feeder (
     reg  [3:0]  s1_n;
 
     // ---- read request --------------------------------------------------------
-    wire [3:0] rd_u  = u0 + {1'b0, rd_n[3:1]};
+    wire [3:0] rd_u  = u0 + {1'b0, rd_n[3] & ~split, rd_n[2:1]};
     wire [1:0] rd_j  = v0w + {1'b0, rd_n[0]};
     wire       want  = !rd_n[4] && ({1'b0, cnt} + {2'd0, s1_v} < 3'd2);
 
@@ -69,7 +72,7 @@ module weight_feeder (
     assign rd_en   = want && !(psum_rd_en && psum_rd_bank == rd_u[0]);
 
     // ---- the word read last cycle, weights outside the kernel set to 0 ----
-    wire [3:0]  s1_u = u0 + {1'b0, s1_n[3:1]};
+    wire [3:0]  s1_u = u0 + {1'b0, s1_n[3] & ~split, s1_n[2:1]};
     wire [31:0] dout = s1_u[0] ? dout_bank1 : dout_bank0;
     wire [4:0]  s1_v0 = {v0w, 2'b00} + {2'd0, s1_n[0], 2'b00};   // column of lane 0
     reg  [31:0] masked;

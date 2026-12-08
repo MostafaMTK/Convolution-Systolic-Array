@@ -29,6 +29,12 @@
 //              T = X + 20); K > 8: start loading the next chunk at X+17
 //   The next decision may come L cycles after this one (back to back).
 //
+// SPLIT MODE (K <= 4)
+//   The snake is cut into two halves of 32 PEs (pe_array.v): a segment then
+//   computes FOUR output rows, r and r+1 in the first half, r+2 and r+3 in
+//   the second (2 outputs per cycle). Pixel feeders 4..7 start together with
+//   feeder 0 (conv_accel.v), and the second half gets its own valid bits.
+//
 // A segment starts only if:
 //   * the shadow weights of its chunk are loaded (weight feeder idle), and
 //   * for a final segment: the circular output buffer (1024 pixels) has room
@@ -82,6 +88,7 @@ module controller (
 
     // ---- psum feeder: one command per cycle ------------------------------------
     output reg        cmd_v,
+    output reg        cmd_v2,               // split mode: second half
     output reg        cmd_b,
     output reg [5:0]  cmd_m,
     output reg        cmd_rd,
@@ -89,7 +96,8 @@ module controller (
     output reg        cmd_sw,
 
     // ---- stream of the psum leaving the snake this cycle --------------------
-    output            parity
+    output            parity,
+    output            split                 // K <= 4: two half snakes
 );
 
     // =========================================================================
@@ -155,6 +163,8 @@ module controller (
     assign last_word_bytes = out_pixels[1:0];
 
     wire       big     = (k > 5'd8);                       // four kernel chunks
+    assign     split   = (k <= 5'd4);                      // two half snakes
+    wire [6:0] r_step  = split ? 7'd4 : 7'd2;              // output rows per segment
     wire [7:0] l_raw   = ({1'b0, wout} + 8'd7 + 8'd3) & 8'hFC;  // (Wout+7) rounded up to 4
     wire [7:0] l_round = {l_raw[6:0], 1'b0};                // 2*(...): multiple of 8
     wire [7:0] seg_len = (big && l_round < 8'd88)  ? 8'd88 :
@@ -181,7 +191,7 @@ module controller (
     reg  [7:0] j;                           // slot of the current segment
 
     // ---- room for the final rows in the circular output buffer -------------
-    wire [12:0] pair_end = ({6'd0, nx_r} + 13'd2) * {6'd0, wout};
+    wire [12:0] pair_end = ({6'd0, nx_r} + {6'd0, r_step}) * {6'd0, wout};
     wire [12:0] band_end = (pair_end > {1'b0, out_pixels}) ? {1'b0, out_pixels} : pair_end;
     wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
     wire        room_ok  = (band_end <= room_end);
@@ -201,6 +211,7 @@ module controller (
     wire       s_b    = s_j[0];
     wire [6:0] s_m    = s_j[7:1];
     wire       s_v    = s_on && (s_m < wout) && (!s_b || (s_r + 7'd1 < wout));
+    wire       s_v2   = s_on && split && (s_m < wout) && (s_r + 7'd2 + {6'd0, s_b} < wout);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -209,12 +220,13 @@ module controller (
             cur_valid <= 1'b0;
             fd_start <= 1'b0;
             wl_start <= 1'b0;
-            cmd_v  <= 1'b0;  cmd_rd <= 1'b0;  cmd_f <= 1'b0;  cmd_sw <= 1'b0;
+            cmd_v  <= 1'b0;  cmd_v2 <= 1'b0;  cmd_rd <= 1'b0;  cmd_f <= 1'b0;  cmd_sw <= 1'b0;
         end else begin
             phase <= phase + 3'd1;
 
             // commands
             cmd_v  <= s_v;
+            cmd_v2 <= s_v2;
             cmd_rd <= s_v && big && (s_ci != 2'd0);
             cmd_f  <= !big || (s_ci == 2'd3);
             cmd_sw <= pending && (pend_cnt == 5'd1);
@@ -256,7 +268,7 @@ module controller (
                     nx_ci <= nx_ci + 2'd1;
                 end else begin
                     nx_ci <= 2'd0;
-                    nx_r  <= nx_r + 7'd2;
+                    nx_r  <= nx_r + r_step;
                 end
             end else if (pending && pend_cnt != 5'd0) begin
                 pend_cnt <= pend_cnt - 5'd1;
