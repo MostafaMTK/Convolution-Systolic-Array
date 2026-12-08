@@ -7,6 +7,7 @@
         "dir::../rtl/pe.v",
         "dir::../rtl/pe_array.v",
         "dir::../rtl/pixel_feeder.v",
+        "dir::../rtl/bottom_feeder.v",
         "dir::../rtl/weight_feeder.v",
         "dir::../rtl/rescale.v",
         "dir::../rtl/output_writer.v",

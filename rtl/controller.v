@@ -74,9 +74,12 @@ module controller (
     output reg        cmd_mac,
     output reg        cmd_first,
     output reg        cmd_last,
+    output reg        cmd_load,             // x <- shadow (kernel rows 1..K-1, v = 0)
+    output reg        cmd_cap,              // shadow <- pixel below (v = 1)
+    output reg        cmd_bot,              // bottom feeder reads row r0+u+8 (v = 0)
     output reg [7:0]  cmd_wi,               // weight index u*K + v
     output reg [6:0]  cmd_row,              // r0 + u  (feeder i adds i)
-    output reg [6:0]  cmd_col               // c0 + idx
+    output reg [6:0]  cmd_col               // column of the pixel shifted in
 );
 
     // =========================================================================
@@ -152,8 +155,6 @@ module controller (
     assign total_words     = total_words_r;
     assign last_word_bytes = out_pixels[1:0];
 
-    wire [5:0]  stream_len = k + 6'd7;                      // fill (7) + MAC (K)
-    wire [5:0]  period     = (stream_len + 6'd3) & 6'b111100; // P: next multiple of 4
 
     // =========================================================================
     // Layer 2: the command sequencer
@@ -163,6 +164,17 @@ module controller (
     reg [5:0] idx;                          // position inside the kernel-row stream
     reg [7:0] wi;                           // weight index u*K + v
     reg [1:0] phase;                        // free-running cycle count mod 4
+
+    // ---- row lengths (multiples of 4, see the header) --------------------------
+    reg [5:0] len0, len;                    // kernel row 0 / kernel rows 1..K-1
+    reg [5:0] kp7;                          // K + 7
+    reg [4:0] km1;                          // K - 1
+    always @(posedge clk) begin
+        kp7  <= {1'b0, k} + 6'd7;
+        km1  <= k - 5'd1;
+        len0 <= ({1'b0, k} + 6'd11) & 6'b111100;         // roundup4(K + 8)
+        len  <= ({1'b0, k} + 6'd3)  & 6'b111100;         // roundup4(K)
+    end
 
     // ---- room for a new band in the circular output buffer -------------------
     // band_end = min((r0 + 8) * Wout, Wout^2), kept as a running sum (no multiplier)
@@ -176,10 +188,22 @@ module controller (
                       (!band_start || (room_ok && phase == 2'd0));
 
     // ---- the command for this position ----------------------------------------
-    wire is_shift = (idx < stream_len);
-    wire is_mac   = (idx >= 6'd7) && is_shift;
-    wire is_first = is_mac && (u == 5'd0)      && (idx == 6'd7);
-    wire is_last  = is_mac && (u == k - 5'd1)  && (idx == stream_len - 6'd1);
+    wire row0     = (u == 5'd0);
+    wire lastrow  = (u == km1);
+    wire row_end  = (idx == (row0 ? len0 : len) - 6'd1);
+    wire is_shift = row0 ? (idx != 6'd0) && (idx <= kp7)      // fill 8 + slide K-1
+                         : (idx != 6'd0) && (idx <  {1'b0, k}); // slide K-1 only
+    wire is_mac   = row0 ? (idx >= 6'd8) && (idx <= kp7)
+                         : (idx <  {1'b0, k});
+    wire is_v0    = row0 ? (idx == 6'd8) : (idx == 6'd0);     // MAC with v = 0
+    wire is_v1    = row0 ? (idx == 6'd9) : (idx == 6'd1);     // MAC with v = 1
+    wire is_load  = !row0 && (idx == 6'd0);
+    wire is_first = row0 && is_v0;
+    wire is_last  = lastrow && is_mac && (idx == (row0 ? kp7 : {1'b0, km1}));
+    wire is_cap   = is_v1 && !lastrow;      // next kernel row exists: copy window
+    wire is_bot   = is_v0 && !lastrow;      // bottom feeder: fetch row r0+u+8
+    wire [6:0] col = row0 ? (c0 + {1'b0, idx} - 7'd1)       // pixel shifted in now
+                          : (c0 + {1'b0, idx} + 7'd7);
 
     wire last_tile_in_band = (c0 + 7'd8 >= wout_r);
     wire last_band         = (r0 + 7'd8 >= wout_r);
@@ -187,6 +211,7 @@ module controller (
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             cmd_shift <= 1'b0;  cmd_mac <= 1'b0;  cmd_first <= 1'b0;  cmd_last <= 1'b0;
+            cmd_load  <= 1'b0;  cmd_cap <= 1'b0;  cmd_bot   <= 1'b0;
             seq_done  <= 1'b0;
             phase     <= 2'd0;
         end else begin
@@ -197,17 +222,14 @@ module controller (
             cmd_mac   <= issue && is_mac;
             cmd_first <= issue && is_first;
             cmd_last  <= issue && is_last;
+            cmd_load  <= issue && is_load;
+            cmd_cap   <= issue && is_cap;
+            cmd_bot   <= issue && is_bot;
 
             if (job_accept) begin
                 seq_done <= 1'b0;
-            end else if (issue) begin
-                // advance the four loops: idx -> u -> c0 -> r0
-                if (idx == period - 6'd1) begin
-                    if (u == k - 5'd1) begin
-                        if (last_tile_in_band && last_band)
-                            seq_done <= 1'b1;       // that was the job's last tile
-                    end
-                end
+            end else if (issue && row_end && lastrow && last_tile_in_band && last_band) begin
+                seq_done <= 1'b1;                   // that was the job's last tile
             end
         end
     end
@@ -218,22 +240,22 @@ module controller (
         if (state != S_COMPUTE)
             band_end <= ({3'd0, wout_r, 3'b000} > {1'b0, out_pixels}) ? {1'b0, out_pixels}
                                                                      : {3'd0, wout_r, 3'b000};
-        else if (issue && idx == period - 6'd1 && u == k - 5'd1 && last_tile_in_band)
+        else if (issue && row_end && lastrow && last_tile_in_band)
             band_end <= (band_end_next > {1'b0, out_pixels}) ? {1'b0, out_pixels} : band_end_next;
 
         if (job_accept) begin
             r0  <= 7'd0;  c0 <= 7'd0;  u <= 5'd0;  idx <= 6'd0;  wi <= 8'd0;
         end else if (issue) begin
             cmd_wi  <= wi;
-            cmd_row <= r0 + u;
-            cmd_col <= c0 + idx;
+            cmd_row <= r0 + {2'b00, u};
+            cmd_col <= col;
 
             if (is_mac)
                 wi <= is_last ? 8'd0 : wi + 8'd1;   // weights restart every tile
 
-            if (idx == period - 6'd1) begin
+            if (row_end) begin
                 idx <= 6'd0;
-                if (u == k - 5'd1) begin
+                if (lastrow) begin
                     u <= 5'd0;
                     if (last_tile_in_band) begin
                         c0 <= 7'd0;

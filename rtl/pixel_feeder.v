@@ -27,11 +27,12 @@
 //   Lanes 1..3 of a word need no read: the word stays in word_q.
 //
 // WHY THE READS NEVER COLLIDE
-//   Every pixel stream starts on column c0 (a multiple of 8, so lane 0) and
-//   on a cycle that is a multiple of 4 (the controller pads each stream to a
-//   multiple of 4 tokens). So feeder i only ever reads on cycles = i (mod 4),
-//   and two feeders read in the same cycle only if they are i and i+4.
-//   Feeders 0..3 use SRAM port 0, feeders 4..7 use port 1: never a conflict.
+//   Every kernel row starts on a cycle that is a multiple of 4 (the controller
+//   pads each row to a multiple of 4 commands) and its first lane-0 pixel is
+//   command 1 of the row (row 0: column c0 after one idle command; rows 1..:
+//   column c0+8 after the load). So feeder i only ever reads on cycles
+//   = i+1 (mod 4), and two feeders read in the same cycle only if they are
+//   i and i+4. Feeders 0..3 use SRAM port 0, feeders 4..7 use port 1.
 // =============================================================================
 module pixel_feeder #(
     parameter ROW = 0                      // which array row this feeder serves
@@ -41,11 +42,15 @@ module pixel_feeder #(
 
     // ---- command for this row (already delayed by ROW cycles) ---------------
     input             cmd_shift,
+    input             cmd_bot,              // only passed on (bottom feeder)
+    input             cmd_cap,              // only passed on (bottom feeder)
     input      [6:0]  cmd_row,              // r0 + u   (this feeder adds ROW)
-    input      [6:0]  cmd_col,              // c0 + idx
+    input      [6:0]  cmd_col,              // column of the pixel shifted in
 
     // ---- the same command, one cycle later, for the next feeder -------------
     output reg        next_shift,
+    output reg        next_bot,
+    output reg        next_cap,
     output reg [6:0]  next_row,
     output reg [6:0]  next_col,
 
@@ -89,9 +94,13 @@ module pixel_feeder #(
         if (!rst_n) begin
             s1_read    <= 1'b0;
             next_shift <= 1'b0;
+            next_bot   <= 1'b0;
+            next_cap   <= 1'b0;
         end else begin
             s1_read    <= rd_en;
             next_shift <= cmd_shift;
+            next_bot   <= cmd_bot;
+            next_cap   <= cmd_cap;
         end
     end
 

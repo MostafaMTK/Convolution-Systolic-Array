@@ -41,6 +41,13 @@ module image_ram (
     input      [7:0]   rd_bank,
     input      [8*9-1:0] rd_addr,           // feeder f at [9*f +: 9]
 
+    // ---- reads of the bottom feeder (never collide with the pixel feeders) ---
+    input              bt_rd0_en,           // port 0
+    input              bt_rd1_en,           // port 1
+    input              bt_rd_bank,
+    input      [8:0]   bt_rd0_addr,
+    input      [8:0]   bt_rd1_addr,
+
     // ---- read data: port 0 and port 1 of each bank ---------------------------
     output     [31:0]  p0_dout_bank0,       // -> feeders 0..3
     output     [31:0]  p0_dout_bank1,
@@ -79,6 +86,10 @@ module image_ram (
                         p0_csb[b]  = 1'b0;
                         p0_addr[9*b +: 9] = rd_addr[9*f +: 9];
                     end
+                if (bt_rd0_en && bt_rd_bank == b) begin
+                    p0_csb[b]  = 1'b0;
+                    p0_addr[9*b +: 9] = bt_rd0_addr;
+                end
             end
 
             // port 1: a read by feeder 4..7
@@ -87,6 +98,10 @@ module image_ram (
                     p1_csb[b]  = 1'b0;
                     p1_addr[9*b +: 9] = rd_addr[9*f +: 9];
                 end
+            if (bt_rd1_en && bt_rd_bank == b) begin
+                p1_csb[b]  = 1'b0;
+                p1_addr[9*b +: 9] = bt_rd1_addr;
+            end
         end
     end
 

@@ -21,12 +21,21 @@
 //                  token to the PE below,  res goes up to the PE above
 //
 //   * TOKEN   : enters at the top of the array and moves DOWN one row per
-//               cycle. It carries the weight and four control bits:
+//               cycle. It carries the weight and six control bits:
 //                 shift : "take the pixel of your right neighbour now"
 //                 mac   : "do a multiply-accumulate with this weight"
 //                 first : first MAC of a tile -> start the sum from 0
 //                 last  : last  MAC of a tile -> copy the finished sum to res
+//                 load  : "start the next kernel row: x <- shadow s"
+//                 cap   : "capture the pixel of the PE below into s"
 //   * PIXEL x : moves LEFT one PE per shift (the window slides right).
+//   * SHADOW s: the first pixel this PE needs in the NEXT kernel row. Kernel
+//               row u+1 of array row i reads image row r0+i+u+1, which is
+//               exactly what array row i+1 holds at the start of kernel row u.
+//               So s copies x of the PE below (cap, one cycle after that PE
+//               started the row) and x takes s when the next row starts
+//               (load): no 7-cycle refill per kernel row. Row 7 copies from
+//               the bottom feeder instead (an edge input).
 //   * RESULT  : when a tile is finished, the sum is copied into res and then
 //               moves UP one row per cycle to the top edge of the array.
 //
@@ -49,9 +58,14 @@ module pe (
     input             mac_in,
     input             first_in,
     input             last_in,
+    input             load_in,
+    input             cap_in,
 
     // ---- pixel coming from the right neighbour (or this row's feeder) ------
     input      [7:0]  x_in,
+
+    // ---- pixel of the PE below (row 7: the bottom feeder) ------------------
+    input      [7:0]  x_dn,
 
     // ---- result chain coming from the PE below (row 7: tied to 0) ----------
     input      [23:0] res_in,
@@ -63,7 +77,9 @@ module pe (
     output reg        mac_q,
     output reg        first_q,
     output reg        last_q,
-    output reg [7:0]  x_q,          // pixel -> PE on the left
+    output reg        load_q,
+    output reg        cap_q,
+    output reg [7:0]  x_q,          // pixel -> PE on the left and the PE above
     output reg [23:0] res_q,        // result -> PE above
     output reg        res_valid_q
 );
@@ -72,6 +88,7 @@ module pe (
     // The multiply-accumulate (combinational part)
     // -------------------------------------------------------------------------
     reg  [23:0] acc;                                    // the running sum
+    reg  [7:0]  s_q;                                    // shadow pixel: next kernel row
     wire [15:0] product  = x_q * w_q;                   // 8 b x 8 b = 16 b
     wire [23:0] acc_next = (first_q ? 24'd0 : acc) + product;
 
@@ -86,6 +103,8 @@ module pe (
             mac_q       <= 1'b0;
             first_q     <= 1'b0;
             last_q      <= 1'b0;
+            load_q      <= 1'b0;
+            cap_q       <= 1'b0;
             res_valid_q <= 1'b0;
         end else begin
             // the token moves down one row per cycle
@@ -93,6 +112,8 @@ module pe (
             mac_q       <= mac_in;
             first_q     <= first_in;
             last_q      <= last_in;
+            load_q      <= load_in;
+            cap_q       <= cap_in;
             // a result is born here (finish_tile) or comes up from below
             res_valid_q <= finish_tile ? 1'b1 : res_valid_in;
         end
@@ -104,8 +125,13 @@ module pe (
     always @(posedge clk) begin
         w_q <= w_in;                                // weight travels with its token
 
-        if (shift_in)                               // incoming token says "shift"
+        if (load_in)                                // incoming token says "load":
+            x_q <= s_q;                             //   -> next kernel row's window
+        else if (shift_in)                          // incoming token says "shift"
             x_q <= x_in;                            //   -> take the right neighbour's pixel
+
+        if (cap_q)                                  // token in this PE says "capture":
+            s_q <= x_dn;                            //   the PE below shows its window now
 
         if (mac_q)                                  // token in this PE says "MAC"
             acc <= acc_next;
