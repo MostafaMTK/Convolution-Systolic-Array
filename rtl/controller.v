@@ -5,34 +5,43 @@
 //
 // LAYER 1: JOB PHASES (a small FSM)
 //
-//    IDLE --start--> LOAD_KERNEL --> LOAD_IMAGE --> COMPUTE --> FINISH --> DONE
-//     ^   (config      (K*K/4       (N*N/4 words,   (issue all  (wait until  (done = 1
-//     |    sampled)     words)       realigned)      commands)   last word   for one
-//     +------------------------------------------------------------- sent)   cycle) --+
+//    IDLE --start--> LOAD_KERNEL --> COMPUTE --> FINISH --> DONE
+//     ^   (config      (K*K/4        (image words  (wait until  (done = 1
+//     |    sampled)     words)        come in AND   last word    for one
+//     |                               the array     sent)        cycle) --+
+//     |                               computes)                           |
+//     +-------------------------------------------------------------------+
 //
-//   ready = 1 only in IDLE (base design), done = 1 only in DONE.
+//   ready = 1 only in IDLE (base rule), done = 1 only in DONE.
+//   The image is loaded DURING compute: a kernel row starts as soon as the
+//   image rows it reads are in the image ring (rows_done), so the first band
+//   starts after about 9 image rows instead of after the whole image.
 //
 // LAYER 2: DATA MOVEMENT (one command per cycle, travelling with the data)
 //   In COMPUTE the sequencer walks four nested loops and issues one command
 //   per cycle. A command becomes a token in the array (weight_feeder.v) and a
-//   pixel request in every row (pixel_feeder.v):
+//   pixel request in every row (pixel_feeder.v, bottom_feeder.v):
 //
 //     for each band       r0 = 0, 8, 16, ...   (8 output rows)
 //       for each tile     c0 = 0, 8, 16, ...   (8 output columns)
-//         for each kernel row  u = 0 .. K-1
-//           for idx = 0 .. P-1                 (P = K+7 rounded up to a multiple of 4)
-//             idx 0..6     : shift only         (fill the 8 pixels of the row)
-//             idx 7..K+6   : shift + MAC with W[u][idx-7]
-//             idx >= K+7   : nothing            (padding, keeps the 4-cycle rhythm)
+//         kernel row u = 0         (len0 = roundup4(K+8) commands)
+//           idx 0          : nothing         (keeps every read on cycle = f+1 mod 4)
+//           idx 1..7       : shift            (fill the 8 pixels of the row)
+//           idx 8..K+7     : shift + MAC with W[0][idx-8]
+//         kernel rows u = 1 .. K-1 (len = roundup4(K) commands)
+//           idx 0          : load + MAC W[u][0]   (x <- shadow: no refill)
+//           idx 1..K-1     : shift + MAC W[u][idx]
+//         'cap' rides on the v = 1 MAC, 'bot' on the v = 0 MAC (u < K-1)
 //
-//   Per tile: K * P cycles (K=3: 36, K=16: 384). The first MAC of a tile has
-//   'first' (start the sum from 0), the last has 'last' (sum is finished).
+//   Per tile: len0 + (K-1)*len cycles (K=3: 20, K=16: 264; base: 36, 384).
+//   The first MAC of a tile has 'first' (start the sum from 0), the last has
+//   'last' (sum is finished).
 //
 // ROOM IN THE OUTPUT BUFFER
 //   A band may start only when the circular output buffer (1024 pixels) has
 //   room for it:  end of the band (q) <= pixels already sent + 1024.
-//   Bands also start only on a cycle that is a multiple of 4 (phase == 0), so
-//   every pixel stream keeps the 4-cycle rhythm the feeders rely on.
+//   Kernel rows start only on a cycle that is a multiple of 4 (phase == 0),
+//   so every pixel stream keeps the 4-cycle rhythm the feeders rely on.
 // =============================================================================
 module controller (
     input             clk,
@@ -178,11 +187,12 @@ module controller (
     end
 
     // ---- room for a new band in the circular output buffer -------------------
-    // band_end = min((r0 + 8) * Wout, Wout^2), kept as a running sum (no multiplier)
+    // end of the band = min((r0 + 8) * Wout, Wout^2) <= pixels sent + 1024.
+    // (r0 + 8) * Wout is kept as a running sum (no multiplier); the min is
+    // taken in the compare, so Wout^2 is only read once it has settled.
     reg  [12:0] band_end;
-    wire [12:0] band_end_next = band_end + {3'd0, wout_r, 3'b000};
     wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
-    wire        room_ok  = (band_end <= room_end);
+    wire        room_ok  = (band_end <= room_end) || ({1'b0, out_pixels} <= room_end);
 
     wire row0     = (u == 5'd0);
     wire lastrow  = (u == km1);
@@ -268,12 +278,11 @@ module controller (
 
     // loop counters and command fields (data, no reset needed)
     always @(posedge clk) begin
-        // end of the first band, set while loading (Wout is settled by then)
+        // (r0 + 8) * Wout: 8 * Wout while loading the kernel, + 8 * Wout per band
         if (state != S_COMPUTE)
-            band_end <= ({3'd0, wout_r, 3'b000} > {1'b0, out_pixels}) ? {1'b0, out_pixels}
-                                                                     : {3'd0, wout_r, 3'b000};
+            band_end <= {3'd0, wout_r, 3'b000};
         else if (issue && row_end && lastrow && last_tile_in_band)
-            band_end <= (band_end_next > {1'b0, out_pixels}) ? {1'b0, out_pixels} : band_end_next;
+            band_end <= band_end + {3'd0, wout_r, 3'b000};
 
         if (job_accept) begin
             r0  <= 7'd0;  c0 <= 7'd0;  u <= 5'd0;  idx <= 6'd0;  wi <= 8'd0;
