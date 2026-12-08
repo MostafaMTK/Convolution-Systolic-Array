@@ -45,7 +45,10 @@ module image_ram (
     output     [31:0]  p0_dout_bank0,       // -> feeders 0..3
     output     [31:0]  p0_dout_bank1,
     output     [31:0]  p1_dout_bank0,       // -> feeders 4..7
-    output     [31:0]  p1_dout_bank1
+    output     [31:0]  p1_dout_bank1,
+    // ---- port 0 of bank b is read by a feeder this cycle (overlapped jobs:
+    //      the input side then waits, writes never steal a feeder's read) ----
+    output     [1:0]   p0_read_busy
 );
 
     // -------------------------------------------------------------------------
@@ -95,6 +98,14 @@ module image_ram (
     // Power pins (vccd1/vssd1) exist only with USE_POWER_PINS; the flow
     // connects them (see config.json: PDN_MACRO_CONNECTIONS).
     // -------------------------------------------------------------------------
+    reg [1:0] busy;
+    always @* begin
+        busy = 2'b00;
+        for (f = 0; f < 4; f = f + 1)
+            if (rd_en[f]) busy[rd_bank[f]] = 1'b1;
+    end
+    assign p0_read_busy = busy;
+
     sky130_sram_2kbyte_1rw1r_32x512_8 u_bank0 (
         .clk0  (clk),  .csb0 (p0_csb[0]), .web0 (p0_web[0]), .wmask0 (p0_mask[3:0]),
         .addr0 (p0_addr[8:0]), .din0 (p0_din[31:0]), .dout0 (p0_dout_bank0),

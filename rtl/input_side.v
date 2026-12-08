@@ -53,6 +53,14 @@ module input_side (
     input      [6:0]  n,                    // N
     input      [6:0]  kernel_words,         // ceil(K*K/4)
     input      [10:0] image_words,          // ceil(N*N/4)
+    input             slot,                 // kernel slot of this job (overlapped jobs)
+    // ---- when may a word be written? (overlapped jobs) -----------------------
+    input             k_bank0_busy,         // the output writer uses port 0 of
+    input             k_bank1_busy,         //   that output-RAM bank this cycle
+    input             img_free_all,         // no job reads the image RAM
+    input      [6:0]  img_rel_row,          // rows below this one are free
+    input             img_bank0_busy,       // pixel feeders 0-3 read port 0 of
+    input             img_bank1_busy,       //   that image-RAM bank this cycle
 
     // ---- the input stream -----------------------------------------------------
     input      [31:0] in_data,
@@ -91,7 +99,24 @@ module input_side (
     assign kernel_done = (k_count == kernel_words);
     wire   image_in    = (i_count == image_words);
 
-    assign in_ready = (load_kernel && !kernel_done) || (load_image && !image_in);
+    // OVERLAPPED JOBS: the previous job may still be computing.
+    //  * kernel word: waits while the output writer uses its bank's port 0;
+    //  * image word : goes to row R; waits until the previous job no longer
+    //    reads row R (R below its current band, or no job computing).
+    reg  [6:0]  row;                        // R: the row being written (see below)
+    wire   k_busy   = k_count[0] ? k_bank1_busy : k_bank0_busy;
+    //  * every image write also needs port 0 of its bank to be free of
+    //    feeder reads (the feeders cannot wait); the row tail ('pend') waits
+    //    for a free cycle, and no new word is taken while it still waits.
+    reg         pend_en;
+    reg         pend_bank;
+    wire   row_free   = img_free_all || (row < img_rel_row);
+    wire   bank_busy  = row[0]    ? img_bank1_busy : img_bank0_busy;
+    wire   pend_busy  = pend_bank ? img_bank1_busy : img_bank0_busy;
+    wire   pend_write = pend_en && !pend_busy;           // the tail is written now
+    assign in_ready = (load_kernel && !kernel_done && !k_busy) ||
+                      (load_image  && !image_in    && row_free && !bank_busy &&
+                       (!pend_en || pend_write));
     wire   take     = in_valid && in_ready;             // a word is transferred
     wire   take_k   = take && load_kernel;
     wire   take_i   = take && load_image;
@@ -101,13 +126,12 @@ module input_side (
     // -------------------------------------------------------------------------
     assign k_wr_en   = take_k;
     assign k_wr_bank = k_count[0];
-    assign k_wr_addr = 8'd128 + k_count[6:1];
+    assign k_wr_addr = 8'd128 + {2'b00, slot, 5'd0} + k_count[6:1];   // slot 0: 128.., slot 1: 160..
     assign k_wr_data = in_data;
 
     // -------------------------------------------------------------------------
     // Image: the row realigner
     // -------------------------------------------------------------------------
-    reg  [6:0]  row;                        // R: the row being written
     reg  [6:0]  col;                        // C: next column of that row
     reg  [23:0] hold;                       // bytes of row R not yet written
     reg         finished;                   // the last row is complete
@@ -135,13 +159,11 @@ module input_side (
                      (bytes_now == 4'd2) ? 4'b0011 : 4'b0001;
 
     // write B: the tail of a row (written one cycle later, other bank busy-free)
-    reg         pend_en;
-    reg         pend_bank;
     reg  [8:0]  pend_addr;
     reg  [31:0] pend_data;
     reg  [3:0]  pend_mask;
 
-    assign ib_en   = pend_en;
+    assign ib_en   = pend_write;
     assign ib_bank = pend_bank;
     assign ib_addr = pend_addr;
     assign ib_data = pend_data;
@@ -171,7 +193,10 @@ module input_side (
             if (take_i) i_count <= i_count + 11'd1;
 
             // the pending tail is written in the cycle after it was made
-            pend_en <= take_i && !finished && row_ends && (bytes_now > 4'd4);
+            if (take_i && !finished && row_ends && (bytes_now > 4'd4))
+                pend_en <= 1'b1;                    // a new tail to write
+            else if (pend_write)
+                pend_en <= 1'b0;                    // the old tail was written
 
             if (take_i && !finished) begin
                 // bytes of row R that do not fill a word wait in 'hold'

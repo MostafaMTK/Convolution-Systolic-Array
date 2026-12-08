@@ -32,6 +32,10 @@ module out_ram (
     input      [7:0]   wb_addr,
     input      [31:0]  wb_data,
     input      [3:0]   wb_mask,
+    input              kc_en,               // kernel write (overlapped jobs: never
+    input              kc_bank,             //   on a bank that wa/wb use this cycle)
+    input      [7:0]   kc_addr,
+    input      [31:0]  kc_data,
 
     // ---- read requests (port 1) -----------------------------------------------
     input              wt_rd_en,            // weight feeder
@@ -69,6 +73,10 @@ module out_ram (
                 p0_csb[b] = 1'b0;  p0_web[b] = 1'b0;
                 p0_addr[8*b +: 8] = wb_addr;  p0_din[32*b +: 32] = wb_data;
                 p0_mask[4*b +: 4] = wb_mask;
+            end else if (kc_en && kc_bank == b) begin
+                p0_csb[b] = 1'b0;  p0_web[b] = 1'b0;
+                p0_addr[8*b +: 8] = kc_addr;  p0_din[32*b +: 32] = kc_data;
+                p0_mask[4*b +: 4] = 4'b1111;
             end
 
             // port 1: weight read first, otherwise the output side
