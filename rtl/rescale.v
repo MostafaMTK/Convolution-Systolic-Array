@@ -17,10 +17,9 @@
 //   product + 2^30 (s = 31)  -> sum     < 2^32 + 2^30    (33 b, never overflows)
 //   sum >> s                 -> up to 33 b, clamped to 255
 //
-// ONE STAGE (no product register: one row comes every 2 cycles and the
-// multiply-round-shift-clamp path is far shorter than the SRAM paths, so the
-// 32 product flops per column are not worth their clock power)
-//   pixel <= clamp((acc * M + half) >> s)
+// PIPELINE (2 cycles, so the multiplier and the shifter sit in different stages)
+//   stage 1: product  <= acc * M
+//   stage 2: pixel    <= clamp((product + half) >> s)
 // =============================================================================
 module rescale (
     input             clk,
@@ -33,7 +32,15 @@ module rescale (
     output reg [7:0]  pixel
 );
 
-    wire [31:0] product = acc * scale;
+    // ---- stage 1: multiply ---------------------------------------------------
+    reg [31:0] product;
+    reg        valid_1;
+
+    always @(posedge clk) begin
+        product <= acc * scale;
+    end
+
+    // ---- stage 2: round, shift, clamp ---------------------------------------
     wire [32:0] half    = (shift == 5'd0) ? 33'd0 : (33'd1 << (shift - 5'd1));
     wire [32:0] sum     = {1'b0, product} + half;
     wire [32:0] rounded = sum >> shift;
@@ -44,8 +51,13 @@ module rescale (
 
     // ---- valid bit travels with the data ------------------------------------
     always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) valid_out <= 1'b0;
-        else        valid_out <= valid_in;
+        if (!rst_n) begin
+            valid_1   <= 1'b0;
+            valid_out <= 1'b0;
+        end else begin
+            valid_1   <= valid_in;
+            valid_out <= valid_1;
+        end
     end
 
 endmodule
