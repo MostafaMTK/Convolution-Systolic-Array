@@ -49,6 +49,11 @@
     "ERROR_ON_MAGIC_DRC": false,
     "ERROR_ON_KLAYOUT_DRC": false,
 
+    "//": "Antenna repair margin 10 -> 20 % and 10 detailed-route repair passes (default 3): run 48106498827 left one net (net7841, met2) at 1.05x the limit after detailed routing.",
+    "GRT_ANTENNA_REPAIR_MARGIN": 20,
+    "DRT_ANTENNA_REPAIR_MARGIN": 20,
+    "DRT_ANTENNA_REPAIR_ITERS": 10,
+
     "//": "Placement as the base: macros in the corners (run 48020461497 with the image macros side by side in the die centre did not finish detailed routing in 6 h).",
     "//": "The three SRAM macros (3 x 1 KB = 3 KB): image ring + kernel u_img.u_bank0/1, output buffer u_out_ram.u_bank0. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
     "MACROS": {
