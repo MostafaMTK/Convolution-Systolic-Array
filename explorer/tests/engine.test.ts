@@ -22,7 +22,7 @@ for (const { design: ds } of ALL)
 
     it('seeking replays to the same state and traces', () => {
       const e = new Engine(load('p2'), ds)
-      for (const c of [0, 5, 130, 129, 64, 63, 500, e.cycles - 1, 7]) {
+      for (const c of [0, 5, 130, 129, 64, 63, Math.min(500, e.cycles - 2), e.cycles - 1, 7]) {
         const s = e.at(c)
         expect(s.cycle).toBe(c)
         expect(ds.phaseOf(s.st)).toBe(e.traces.state[c])
