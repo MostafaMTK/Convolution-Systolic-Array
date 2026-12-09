@@ -4,7 +4,8 @@
 // where, and to draw each unit's activity strip.
 // =============================================================================
 import type { Engine } from '../sim/engine'
-import { traffic, type Access, type Unit } from './layout'
+import type { Access, Unit } from './layout'
+import type { MemoryMap } from './types'
 
 export interface Write extends Access {
   cycle: number
@@ -22,7 +23,7 @@ export interface History {
 
 const cache = new WeakMap<Engine, History>()
 
-export function historyOf(e: Engine): History {
+export function historyOf(e: Engine, M: MemoryMap): History {
   const hit = cache.get(e)
   if (hit) return hit
   const units: Unit[] = ['input', 'feeder', 'weight', 'writer', 'output']
@@ -31,10 +32,10 @@ export function historyOf(e: Engine): History {
   const all: Write[] = []
   for (let c = 0; c < e.cycles; c++) {
     const s = e.at(c)
-    for (const a of traffic(s)) {
+    for (const a of M.traffic(s)) {
       activity[a.unit][c]++
       let word: number | undefined
-      if (a.unit === 'writer') word = a.who.endsWith('B') ? s.sig.wr_w0 + 1 : s.sig.row_valid ? s.sig.wr_w0 : s.st.wr.pend_word
+      if (a.unit === 'writer') word = M.writeWord(a, s)
       if (a.unit === 'output') word = s.st.os.next_word
       const rec = { ...a, cycle: c, word }
       all.push(rec)

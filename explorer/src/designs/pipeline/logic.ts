@@ -34,7 +34,7 @@ function inputOverride(file: string, name: string, s: Snapshot, k: number): V | 
   switch (file) {
     case 'input_side.v': {
       const m: Record<string, () => number> = {
-        kernel_words: () => g.l_kernel_words, image_words: () => g.l_image_words, slot: () => g.l_slot,
+        n: () => g.l_n, kernel_words: () => g.l_kernel_words, image_words: () => g.l_image_words, slot: () => g.l_slot,
         img_bank0_busy: () => g.img_busy & 1, img_bank1_busy: () => (g.img_busy >> 1) & 1,
       }
       return m[name] ? big(m[name]()) : null

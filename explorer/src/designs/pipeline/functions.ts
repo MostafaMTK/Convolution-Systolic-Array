@@ -6,7 +6,7 @@ export const FUNCTIONS: Record<string, FunctionGroup[]> = {
   'controller.v': [
     { title: 'LOAD stage', about: 'Takes a job from the host while another may compute, picks its kernel slot, and loads its kernel and image.',
       signals: ['fstate', 'next_fstate', 'ready', 'job_accept', 'take', 'load_kernel', 'load_image', 'l_slot', 'l_n', 'l_k', 'l_scale', 'l_shift', 'l_k_sq', 'l_kernel_words', 'l_n_sq', 'l_image_words'] },
-    { title: ‘COMPUTE stage: the job\’s own copy’, about: 'N, K, M and s copied from LOAD when the job starts computing, and the numbers that follow from them.',
+    { title: 'COMPUTE stage: the job\'s own copy', about: 'N, K, M and s copied from LOAD when the job starts computing, and the numbers that follow from them.',
       signals: ['cstate', 'c_n', 'c_k', 'c_scale', 'c_shift', 'c_slot', 'c_base', 'next_base', 'c_wout', 'c_out_pixels', 'c_total', 'stream_len', 'period', 'flush'] },
     { title: 'Room for a new band in the shared ring', about: 'A band may start only when the 256-word output ring has room for it.',
       signals: ['band_start', 'band_end_px', 'band_end_w', 'ahead', 'room_ok'] },
@@ -16,7 +16,7 @@ export const FUNCTIONS: Record<string, FunctionGroup[]> = {
       signals: ['issue', 'is_shift', 'is_mac', 'is_first', 'is_last', 'cmd_shift', 'cmd_mac', 'cmd_first', 'cmd_last', 'cmd_wi', 'cmd_row', 'cmd_col'] },
     { title: 'Released image rows', about: 'Rows below the band being computed are no longer needed, so the next job may load into them.',
       signals: ['img_rel_row', 'rel_pending', 'rel_wait', 'img_free_all'] },
-    { title: 'Tile handed to the writer', about: 'The tile whose results come out next, with its job\’s Wout, word count, first word and output rule.',
+    { title: 'Tile handed to the writer', about: 'The tile whose results come out next, with its job\'s Wout, word count, first word and output rule.',
       signals: ['tile_r0', 'tile_c0', 'tile_last_in_band', 'tile_last_band', 'tile_wout', 'tile_total', 'tile_base', 'tile_scale', 'tile_shift', 't_wout', 't_out_pixels', 't_total'] },
     { title: 'OUTPUT stage: the job queue', about: 'How many jobs wait to be sent, and the entry pushed to the output side when a job starts computing.',
       signals: ['o_count', 'q_end'] },
@@ -70,7 +70,7 @@ export const FUNCTIONS: Record<string, FunctionGroup[]> = {
       signals: ['q_count', 'e0_end', 'e0_lb', 'e1_end', 'e1_lb', 'job_end', 'to_e0', 'in_e0', 'cur_end', 'cur_lb', 'done'] },
     { title: 'Start a read', about: 'Reads the next word when it is complete, nothing is in flight, the output register will be free and the weight feeder leaves the bank.',
       signals: ['avail', 'have', 'rd_en', 'rd_addr', 'reg_free', 'transfer', 'port_taken', 'next_word', 'in_flight', 'in_flight_bank', 'in_flight_last', 'in_flight_lb'] },
-    { title: 'Output register', about: 'The word arrives, unused bytes of a job\’s last word cleared, and waits for out_ready.', signals: ['dout', 'keep', 'out_valid', 'out_data'] },
+    { title: 'Output register', about: 'The word arrives, unused bytes of a job\'s last word cleared, and waits for out_ready.', signals: ['dout', 'keep', 'out_valid', 'out_data'] },
     { title: 'Progress', about: 'Counts the words the host took, as an absolute word number.', signals: ['sent_abs'] },
   ],
   'image_ram.v': [

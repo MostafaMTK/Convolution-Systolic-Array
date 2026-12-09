@@ -1,7 +1,47 @@
-// A design's memory view: how its units move data through its RAMs. Each design draws
-// its own (the RAM layouts differ); the view is loaded only when its tab is opened.
+// =============================================================================
+// types.ts - what a design gives the memory view
+// =============================================================================
+// The view (views/MemoryView.tsx) is shared: the scenes, the memory dumps, the image,
+// kernel and output panels, the cases list and the activity strip. Each design gives the
+// parts that follow from its own RTL: the traffic of a cycle (its ports and their
+// arbitration), where the kernel sits, how output words are numbered, the cases its units
+// handle, and the unit cards whose registers differ from the base design's.
+// =============================================================================
 import type { ComponentType, LazyExoticComponent } from 'react'
+import type { Snapshot } from '../sim/engine'
+import type { Case } from './cases'
+import type { Access, Unit } from './layout'
+
+/** The job whose output image the view shows, in output-word numbers. */
+export interface OutJob {
+  /** the first output word of the job (0 when every job starts the buffer afresh) */
+  base: number
+  wout: number
+  /** words of this job the host has taken / that are complete (absolute word numbers) */
+  sent: number
+  ready: number
+}
+
+export interface MemoryMap {
+  traffic: (s: Snapshot) => Access[]
+  /** the first output-RAM address of the kernel the input side writes ('load') or the weight feeder reads ('compute') */
+  kernelBase: (s: Snapshot, who: 'load' | 'compute') => number
+  /** the output word (absolute number) a writer access goes to */
+  writeWord: (a: Access, s: Snapshot) => number
+  /** the job of the output image panel */
+  outJob: (s: Snapshot) => OutJob
+  /** true if output words are numbered across jobs (a ring shared by jobs), false if each job starts at word 0 */
+  absoluteWords: boolean
+  /** the words of the kernel and the image of the job being loaded, its N, and whether results are being made */
+  io: (s: Snapshot) => { kernelWords: number; imageWords: number; n: number; outActive: boolean }
+  CASES: Case[]
+  /** unit cards that differ from the base design's */
+  units?: Partial<Record<Unit, ComponentType<{ snap: Snapshot }>>>
+  /** a line under the unit list (what is special about this design's memory) */
+  note?: string
+}
 
 export interface MemoryDesign {
   View: ComponentType | LazyExoticComponent<ComponentType>
+  map: MemoryMap
 }

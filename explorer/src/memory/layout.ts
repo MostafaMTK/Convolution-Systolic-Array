@@ -25,9 +25,10 @@ export function pixelAt(bank: number, addr: number, byte: number, N: number): { 
 // ---------------------------------------------------------------------------- output RAM
 /** Kernel area: weight wi (= u*K + v) in global kernel word wi/4 -> bank (wi/4) mod 2, address 128 + wi/8. */
 export const KERNEL_BASE = 128
-export function weightLoc(wi: number): Loc {
+/** kbase: the first address of the kernel (a design with two kernel slots has a second area) */
+export function weightLoc(wi: number, kbase = KERNEL_BASE): Loc {
   const word = wi >> 2
-  return { bank: word & 1, addr: KERNEL_BASE + (word >> 1), byte: wi & 3 }
+  return { bank: word & 1, addr: kbase + (word >> 1), byte: wi & 3 }
 }
 /** Circular output buffer: output word w -> bank w mod 2, address (w/2) mod 128. */
 export const BUFFER_WORDS = 256
@@ -58,8 +59,10 @@ export interface Access {
   feeders?: number[]
 }
 
-/** Every RAM access of the cycle at s, as the chip makes it (the port arbitration included). */
-export function traffic(s: Snapshot): Access[] {
+/** Every RAM access of the cycle at s, as the chip makes it (the port arbitration included).
+ *  kernelFirst: on port 0 of the output RAM the kernel write wins over the result writes
+ *  (base); otherwise the result writes go first and the kernel write takes a free bank. */
+export function traffic(s: Snapshot, kernelFirst = true): Access[] {
   const g = s.sig
   const out: Access[] = []
   // ---- image RAM, port 0: write channel A, else B, else the reads of feeders 0..3
@@ -73,11 +76,16 @@ export function traffic(s: Snapshot): Access[] {
     const fs1 = [4, 5, 6, 7].filter((f) => g.px_rd_en[f] && g.px_rd_bank[f] === bk)
     if (fs1.length) out.push({ unit: 'feeder', ram: 'img', port: 1, bank: bk, addr: g.px_rd_addr[fs1[fs1.length - 1]], kind: 'read', who: `feeder${fs1.length > 1 ? 's' : ''} ${fs1.join(', ')}`, feeders: fs1 })
   }
-  // ---- output RAM, port 0: kernel write (wins), else result write channel A, else B
+  // ---- output RAM, port 0: one write per bank (see kernelFirst)
   for (let bk = 0; bk < 2; bk++) {
-    if (g.k_wr_en && g.k_wr_bank === bk) out.push({ unit: 'input', ram: 'out', port: 0, bank: bk, addr: g.k_wr_addr, kind: 'write', mask: 15, data: g.k_wr_data >>> 0, who: 'kernel write' })
-    else if (!g.k_wr_en && g.wa_en && g.wa_bank === bk) out.push({ unit: 'writer', ram: 'out', port: 0, bank: bk, addr: g.wa_addr, kind: 'write', mask: g.wa_mask, data: g.wa_data >>> 0, who: 'write channel A' })
-    else if (g.wb_en && g.wb_bank === bk) out.push({ unit: 'writer', ram: 'out', port: 0, bank: bk, addr: g.wb_addr, kind: 'write', mask: g.wb_mask, data: g.wb_data >>> 0, who: 'write channel B' })
+    const kw = !!g.k_wr_en && g.k_wr_bank === bk
+    const kernel: Access = { unit: 'input', ram: 'out', port: 0, bank: bk, addr: g.k_wr_addr, kind: 'write', mask: 15, data: g.k_wr_data >>> 0, who: 'kernel write' }
+    const wa = !!g.wa_en && g.wa_bank === bk && !(kernelFirst && g.k_wr_en)
+    const wb = !!g.wb_en && g.wb_bank === bk
+    if (kernelFirst && kw) out.push(kernel)
+    else if (wa) out.push({ unit: 'writer', ram: 'out', port: 0, bank: bk, addr: g.wa_addr, kind: 'write', mask: g.wa_mask, data: g.wa_data >>> 0, who: 'write channel A' })
+    else if (wb) out.push({ unit: 'writer', ram: 'out', port: 0, bank: bk, addr: g.wb_addr, kind: 'write', mask: g.wb_mask, data: g.wb_data >>> 0, who: 'write channel B' })
+    else if (kw) out.push(kernel)
     // port 1: the weight feeder first, otherwise the output side
     if (g.wt_rd_en && g.wt_rd_bank === bk) out.push({ unit: 'weight', ram: 'out', port: 1, bank: bk, addr: g.wt_rd_addr, kind: 'read', who: 'weight read' })
     else if (g.os_rd_en && g.os_rd_bank === bk) out.push({ unit: 'output', ram: 'out', port: 1, bank: bk, addr: g.os_rd_addr, kind: 'read', who: 'output read' })

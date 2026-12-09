@@ -5,12 +5,18 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { findLine } from '../data/repo'
 import { D } from '../designs/active'
-import { CASES, caseKey, findCases, type Case } from '../memory/cases'
+import { caseKey, findCases, type Case } from '../memory/cases'
 import { historyOf, lastAddr, lastWrite, writtenBefore, type History } from '../memory/history'
-import { BUFFER_WORDS, byteOf, KERNEL_BASE, pixelLoc, traffic, weightLoc, type Access, type Unit } from '../memory/layout'
+import { BUFFER_WORDS, byteOf, pixelLoc, weightLoc, type Access, type Unit } from '../memory/layout'
+import type { MemoryDesign } from '../memory/types'
 import type { Snapshot } from '../sim/engine'
+import type { OutJob } from '../memory/types'
 import { useApp, useSnap, type MemUnit } from '../store'
 import { ZoomSvg } from '../ui/ZoomSvg'
+import { b4, Bytes, mask4, Section, Sig } from './MemParts'
+
+/** The memory map of the design on screen (only designs with a memory view open this file). */
+const M = (D.MEMORY as MemoryDesign).map
 
 const UNITS: { id: MemUnit; n: number; title: string; sub: string; color: string }[] = [
   { id: 'input', n: 1, title: 'Input side', sub: 'host → Image RAM and the kernel area', color: '#e7a83c' },
@@ -39,14 +45,16 @@ export function MemoryView() {
   const feeder = useApp((s) => s.memFeeder)
   const cycle = useApp((s) => s.cycle)
   const snap = useSnap()
-  const hist = useMemo(() => historyOf(engine), [engine])
-  const found = useMemo(() => findCases(engine), [engine])
+  const hist = useMemo(() => historyOf(engine, M), [engine])
+  const found = useMemo(() => findCases(engine, M.CASES), [engine])
   const [tip, setTip] = useState<Tip>(null)
   const job = engine.test.jobs[engine.jobAtCycle(cycle)]
   const N = snap.sig.n || job.N
   const K = snap.st.ctrl.k || job.K
-  const Wout = snap.sig.wout || Math.max(1, job.N - job.K + 1)
-  const acc = traffic(snap)
+  const J = M.outJob(snap)
+  const Wout = J.wout || Math.max(1, job.N - job.K + 1)
+  const acc = M.traffic(snap)
+  const kb = M.kernelBase(snap, unit === 'input' ? 'load' : 'compute')
   const written = useMemo(() => writtenBefore(hist, cycle), [hist, cycle])
   const wordIn = useMemo(() => slotWords(hist, cycle), [hist, cycle])
   const G = Math.min(64, N + 8)
@@ -66,8 +74,8 @@ export function MemoryView() {
   const imgAddrs = useMemo(() => { const a: number[] = []; for (let r2 = 0; r2 < Math.ceil(N / 2); r2++) for (let w = 0; w < Math.ceil(N / 4); w++) a.push(r2 * 16 + w); return a }, [N])
   const imgDump = <MemDump key="dimg" {...pp} ram="img" lo={0} hi={511} addrs={imgAddrs} centre={centre('img', 0, 511)} rows={DUMP_ROWS}
     title="Image RAM, word by word" meaning={(b, a) => imgMeaning(b, a, N)} />
-  const kerDump = <MemDump key="dker" {...pp} ram="out" lo={KERNEL_BASE} hi={KERNEL_BASE + kerRows - 1} centre={centre('out', KERNEL_BASE, 255)} rows={Math.min(DUMP_ROWS, kerRows)}
-    title="Kernel area (output RAM), word by word" meaning={(b, a) => kerMeaning(b, a, K)} />
+  const kerDump = <MemDump key="dker" {...pp} ram="out" lo={kb} hi={kb + kerRows - 1} centre={centre('out', kb, kb + kerRows - 1)} rows={Math.min(DUMP_ROWS, kerRows)}
+    title="Kernel area (output RAM), word by word" meaning={(b, a) => kerMeaning(b, a, K, kb)} />
   const bufDump = <MemDump key="dbuf" {...pp} ram="out" lo={0} hi={127} centre={centre('out', 0, 127)} rows={DUMP_ROWS}
     title="Output buffer (output RAM), word by word" meaning={(b, a) => bufMeaning(b, a, wordIn)} />
   const unitBlock = <UnitBlock key="unit" unit={unit} snap={snap} feeder={feeder} />
@@ -85,15 +93,15 @@ export function MemoryView() {
       arrows = ['dout of port 0 (feeders 0–3)\nand port 1 (feeders 4–7)', 'feeder_px: one pixel\nper array row']
       break
     case 'weight':
-      parts = [{ el: kerDump, ...dumpKer }, U, { el: <KernelPanel key="ker" {...pp} K={K} />, w: kerW, h: kerH }]
+      parts = [{ el: kerDump, ...dumpKer }, U, { el: <KernelPanel key="ker" {...pp} K={K} kb={kb} />, w: kerW, h: kerH }]
       arrows = ['dout1 (port 1)', 'tok_w + control bits\n→ top row of the array']
       break
     case 'writer':
-      parts = [{ el: <OutImagePanel key="oi" {...pp} Wout={Wout} />, w: oiW, h: oiH }, U, { el: bufDump, ...dumpImg }]
+      parts = [{ el: <OutImagePanel key="oi" {...pp} Wout={Wout} J={J} />, w: oiW, h: oiH }, U, { el: bufDump, ...dumpImg }]
       arrows = ['row_pixels: a tile row\nfrom the rescalers', 'port 0: wa_* (channel A)\nwb_* (channel B)']
       break
     case 'output':
-      parts = [{ el: bufDump, ...dumpImg }, U, { el: <OutImagePanel key="oi" {...pp} Wout={Wout} />, w: oiW, h: oiH }]
+      parts = [{ el: bufDump, ...dumpImg }, U, { el: <OutImagePanel key="oi" {...pp} Wout={Wout} J={J} />, w: oiW, h: oiH }]
       arrows = ['dout1 (port 1)', 'out_data, out_valid →\n← out_ready (the host)']
       break
   }
@@ -102,7 +110,7 @@ export function MemoryView() {
   parts.reduce((x, p) => { xs.push(x); return x + p.w + GAP }, 0)
   const box = { x: -24, y: -24, w: xs[xs.length - 1] + parts[parts.length - 1].w + 48, h: Math.max(...parts.map((p) => p.h)) + 48 }
 
-  const cases = CASES.filter((c) => c.unit === unit)
+  const cases = M.CASES.filter((c) => c.unit === unit)
   const now = cases.filter((c) => c.active(snap))
   const u = UNITS.find((x) => x.id === unit)!
 
@@ -179,13 +187,13 @@ export function MemoryView() {
 }
 
 function idleReason(unit: MemUnit, s: Snapshot): string {
-  const g = s.sig
+  const g = s.sig, active = M.io(s).outActive
   switch (unit) {
     case 'input': return g.load_kernel || g.load_image ? 'waiting for the next word' : 'idle: no kernel or image is being loaded'
-    case 'feeder': return g.out_active ? 'no pixel command this cycle' : 'idle: the array is not computing'
+    case 'feeder': return active ? 'no pixel command this cycle' : 'idle: the array is not computing'
     case 'weight': return s.st.ctrl.cmd_mac ? 'idle' : 'idle: no MAC command this cycle'
-    case 'writer': return g.out_active ? 'no tile row arrives this cycle' : 'idle: no results yet'
-    case 'output': return g.out_active ? 'nothing to read or send this cycle' : 'idle: the job is not computing'
+    case 'writer': return active ? 'no tile row arrives this cycle' : 'idle: no results yet'
+    case 'output': return active ? 'nothing to read or send this cycle' : 'idle: the job is not computing'
   }
 }
 
@@ -301,10 +309,10 @@ function FeederMarks({ snap, feeder, G }: { snap: Snapshot; feeder: number | nul
 }
 
 // ---------------------------------------------------------------------------- the kernel area
-function KernelPanel({ K, snap, written, acc, unit, hist, cycle, setTip }: PanelProps & { K: number }) {
+function KernelPanel({ K, kb, snap, written, acc, unit, hist, cycle, setTip }: PanelProps & { K: number; kb: number }) {
   const cells = []
   for (let wi = 0; wi < K * K; wi++) {
-    const L = weightLoc(wi)
+    const L = weightLoc(wi, kb)
     const v = byteOf(snap.st.out[L.bank].mem[L.addr], L.byte)
     const w = ((written.get(`out:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1
     const u = Math.floor(wi / K), vv = wi % K
@@ -323,7 +331,7 @@ function KernelPanel({ K, snap, written, acc, unit, hist, cycle, setTip }: Panel
     const r = e.currentTarget.getBoundingClientRect()
     const vv = Math.floor(((e.clientX - r.left) / r.width) * K), u = Math.floor(((e.clientY - r.top) / r.height) * K)
     if (u < 0 || vv < 0 || u >= K || vv >= K) return setTip(null)
-    const wi = u * K + vv, L = weightLoc(wi)
+    const wi = u * K + vv, L = weightLoc(wi, kb)
     const w = lastWrite(hist, 'out', L.bank, L.addr, L.byte, cycle)
     setTip({ x: e.clientX, y: e.clientY, lines: [
       `weight W[${u}][${vv}] (wi = ${wi}) = ${byteOf(snap.st.out[L.bank].mem[L.addr], L.byte)}`,
@@ -334,7 +342,7 @@ function KernelPanel({ K, snap, written, acc, unit, hist, cycle, setTip }: Panel
   return (
     <g>
       <text x={0} y={14} style={mono(13, 600)} fill="var(--color-sub-100)">Kernel area of the output RAM</text>
-      <Lines y={32} lines={['Addresses 128–159 of both banks.', 'Weight wi = u·K + v → kernel word wi/4:', 'bank (wi/4) mod 2, address 128 + wi/8, byte wi mod 4.', 'Cell outline: its bank (cyan 0, pink 1).']} />
+      <Lines y={32} lines={[`Addresses ${kb}–${kb + 31} of both banks.`, 'Weight wi = u·K + v → kernel word wi/4:', `bank (wi/4) mod 2, address ${kb} + wi/8, byte wi mod 4.`, 'Cell outline: its bank (cyan 0, pink 1).']} />
       <g transform={`translate(70,92)`}>
         {Array.from({ length: K }, (_, u) => <text key={u} x={-8} y={u * KC + KC / 2 + 3} textAnchor="end" style={mono(9)} fill="var(--color-sub-400)">u={u}</text>)}
         {cells}
@@ -358,15 +366,13 @@ function slotWords(hist: History, cycle: number): Int32Array {
   return wordIn
 }
 
-/** The word index this cycle's writer write goes to. */
-const writeWord = (a: Access, s: Snapshot) => (a.who.endsWith('B') ? s.sig.wr_w0 + 1 : s.sig.row_valid ? s.sig.wr_w0 : s.st.wr.pend_word)
 
-function OutImagePanel({ Wout, snap, written, acc, unit, hist, cycle, setTip }: PanelProps & { Wout: number }) {
+function OutImagePanel({ Wout, J, snap, written, acc, unit, hist, cycle, setTip }: PanelProps & { Wout: number; J: OutJob }) {
   const wordIn = useMemo(() => slotWords(hist, cycle), [hist, cycle])
-  const sent = snap.sig.words_sent, ready = snap.sig.words_ready
+  const { sent, ready } = J
   const cells = []
   for (let r = 0; r < Wout; r++) for (let c = 0; c < Wout; c++) {
-    const q = r * Wout + c, w = q >> 2, b = q & 3, slot = w % BUFFER_WORDS
+    const q = r * Wout + c, w = J.base + (q >> 2), b = q & 3, slot = w % BUFFER_WORDS
     const here = wordIn[slot] === w
     const L = { bank: slot & 1, addr: slot >> 1 }
     const done = here && (((written.get(`out:${L.bank}:${L.addr}`) ?? 0) >> b) & 1)
@@ -384,15 +390,15 @@ function OutImagePanel({ Wout, snap, written, acc, unit, hist, cycle, setTip }: 
   const lit: { q: number; color: string; dashed?: boolean; v?: number }[] = []
   for (const a of acc) {
     if (a.ram !== 'out' || a.addr >= 128) continue
-    if (a.unit === 'writer') { const w = writeWord(a, snap); for (let b = 0; b < 4; b++) if ((a.mask! >> b) & 1) lit.push({ q: 4 * w + b, color: unitColor('writer'), v: byteOf(a.data!, b) }) }
-    if (a.unit === 'output') { const w = snap.st.os.next_word; for (let b = 0; b < 4; b++) lit.push({ q: 4 * w + b, color: unitColor('output'), dashed: true }) }
+    if (a.unit === 'writer') { const w = M.writeWord(a, snap) - J.base; for (let b = 0; b < 4; b++) if ((a.mask! >> b) & 1) lit.push({ q: 4 * w + b, color: unitColor('writer'), v: byteOf(a.data!, b) }) }
+    if (a.unit === 'output') { const w = snap.st.os.next_word - J.base; for (let b = 0; b < 4; b++) lit.push({ q: 4 * w + b, color: unitColor('output'), dashed: true }) }
   }
   const tileOn = !!snap.sig.out_active && snap.sig.tile_r0 < Wout
   const hover = (e: React.PointerEvent<SVGRectElement>) => {
     const rr = e.currentTarget.getBoundingClientRect()
     const c = Math.floor(((e.clientX - rr.left) / rr.width) * Wout), r = Math.floor(((e.clientY - rr.top) / rr.height) * Wout)
     if (r < 0 || c < 0 || r >= Wout || c >= Wout) return setTip(null)
-    const q = r * Wout + c, w = q >> 2, slot = w % BUFFER_WORDS, L = { bank: slot & 1, addr: slot >> 1 }
+    const q = r * Wout + c, w = J.base + (q >> 2), slot = w % BUFFER_WORDS, L = { bank: slot & 1, addr: slot >> 1 }
     const here = wordIn[slot] === w
     const wr = here ? lastWrite(hist, 'out', L.bank, L.addr, q & 3, cycle) : undefined
     setTip({ x: e.clientX, y: e.clientY, lines: [
@@ -411,7 +417,7 @@ function OutImagePanel({ Wout, snap, written, acc, unit, hist, cycle, setTip }: 
         <g pointerEvents="none">{cells}</g>
         {tileOn && <rect x={snap.sig.tile_c0 * OC} y={snap.sig.tile_r0 * OC} width={Math.min(8, Wout - snap.sig.tile_c0) * OC} height={Math.min(8, Wout - snap.sig.tile_r0) * OC}
           fill="none" stroke="#f2f5ff" strokeWidth={1.6} strokeDasharray="5 3" pointerEvents="none" />}
-        {lit.filter((x) => x.q < Wout * Wout).map((x, i) => {
+        {lit.filter((x) => x.q >= 0 && x.q < Wout * Wout).map((x, i) => {
           const r = Math.floor(x.q / Wout), c = x.q % Wout
           return (
             <g key={i} pointerEvents="none">
@@ -435,8 +441,8 @@ const imgMeaning = (bank: number, addr: number, N: number) => {
   const R = ((addr >> 4) << 1) | bank, C = (addr & 15) * 4
   return R < N && C < N ? `row ${R}, px ${C}–${Math.min(C + 3, N - 1)}` : 'outside image'
 }
-const kerMeaning = (bank: number, addr: number, K: number) => {
-  const w = ((addr - KERNEL_BASE) << 1) | bank
+const kerMeaning = (bank: number, addr: number, K: number, kb: number) => {
+  const w = ((addr - kb) << 1) | bank
   return w * 4 < K * K ? `wi ${w * 4}–${Math.min(w * 4 + 3, K * K - 1)}` : 'unused'
 }
 const bufMeaning = (bank: number, addr: number, wordIn: Int32Array) => {
@@ -588,6 +594,7 @@ const UNIT_H: Record<MemUnit, number> = { input: 840, feeder: 560, weight: 600, 
 
 function UnitBlock({ unit, snap, feeder }: { unit: MemUnit; snap: Snapshot; feeder: number | null }) {
   const u = UNITS.find((x) => x.id === unit)!
+  const Over = M.units?.[unit]
   // the box is as tall as what it shows this cycle
   const [h, setH] = useState(UNIT_H[unit])
   const ref = useRef<HTMLDivElement>(null)
@@ -605,54 +612,18 @@ function UnitBlock({ unit, snap, feeder }: { unit: MemUnit; snap: Snapshot; feed
           <span className="text-[15px] font-semibold" style={{ color: u.color }}>{u.title}</span>
           <span className="font-mono text-[11px] text-sub-400">{UNIT_FILE[unit]}</span>
         </div>
+        {Over ? <Over snap={snap} /> : <>
         {unit === 'input' && <InputUnit snap={snap} />}
         {unit === 'feeder' && <FeederUnit snap={snap} feeder={feeder} />}
         {unit === 'weight' && <WeightUnit snap={snap} />}
         {unit === 'writer' && <WriterUnit snap={snap} />}
         {unit === 'output' && <OutputUnit snap={snap} />}
+        </>}
       </div>
     </foreignObject>
   )
 }
 const UNIT_FILE: Record<MemUnit, string> = { input: 'input_side.v', feeder: 'pixel_feeder.v × 8', weight: 'weight_feeder.v', writer: 'output_writer.v', output: 'output_side.v' }
-
-function Section({ title, children, focus }: { title: string; children: React.ReactNode; focus?: boolean }) {
-  return (
-    <div className={`mt-2.5 rounded-md border px-2.5 py-2 ${focus ? 'border-ctl/60 bg-ctl/5' : 'border-sub-800'}`}>
-      <div className={`mb-1 text-[11px] font-semibold uppercase tracking-wide ${focus ? 'text-ctl' : 'text-sub-400'}`}>{title}</div>
-      {children}
-    </div>
-  )
-}
-/** A signal: its name and value; lit when it is 1 (or non-zero). */
-function Sig({ name, v, note }: { name: string; v: string | number; note?: string }) {
-  const on = v !== 0 && v !== '0' && v !== '–'
-  return (
-    <div className="flex items-baseline gap-2 font-mono text-[11.5px] leading-[18px]">
-      <span className={on ? 'text-sub-100' : 'text-sub-400'}>{name}</span>
-      {note && <span className="text-[10.5px] text-sub-500">{note}</span>}
-      <span className={`ml-auto ${on ? 'text-dp' : 'text-sub-500'}`}>{v}</span>
-    </div>
-  )
-}
-/** Bytes as boxes (a register or a word), with an optional highlight. */
-function Bytes({ vals, labels, hi, color = '#45c4e6', dim }: { vals: (number | null)[]; labels?: string[]; hi?: number[]; color?: string; dim?: boolean }) {
-  return (
-    <div className="flex gap-1">
-      {vals.map((v, i) => (
-        <div key={i} className="flex flex-col items-center">
-          <div className="flex h-8 w-10 items-center justify-center rounded border font-mono text-[12px]"
-            style={{ borderColor: hi?.includes(i) ? color : '#3a4679', background: hi?.includes(i) ? `${color}33` : undefined, color: v === null || dim ? '#3a4679' : '#e4e8f7' }}>
-            {v === null ? '·' : v}
-          </div>
-          {labels && <span className="mt-0.5 font-mono text-[9.5px] text-sub-500">{labels[i]}</span>}
-        </div>
-      ))}
-    </div>
-  )
-}
-const b4 = (x: number) => [0, 1, 2, 3].map((k) => byteOf(x, k))
-const mask4 = (m: number) => m.toString(2).padStart(4, '0').split('').reverse().join('')
 
 function InputUnit({ snap }: { snap: Snapshot }) {
   const g = snap.sig, st = snap.st.inp
@@ -663,7 +634,7 @@ function InputUnit({ snap }: { snap: Snapshot }) {
         <div className="mt-1 flex items-center gap-2"><span className="font-mono text-[11.5px] text-sub-400">in_data</span><Bytes vals={b4(snap.inp.in_data)} labels={['b0', 'b1', 'b2', 'b3']} hi={snap.inp.in_valid && g.in_ready ? [0, 1, 2, 3] : []} color="#e7a83c" /></div>
       </Section>
       <Section title="Counters">
-        <Sig name="k_count" v={`${st.k_count} / ${g.kernel_words}`} note="kernel words" /><Sig name="i_count" v={`${st.i_count} / ${g.image_words}`} note="image words" />
+        <Sig name="k_count" v={`${st.k_count} / ${M.io(snap).kernelWords}`} note="kernel words" /><Sig name="i_count" v={`${st.i_count} / ${M.io(snap).imageWords}`} note="image words" />
         <Sig name="row R, col" v={`${st.row}, ${st.col}`} note="where row R continues" />
       </Section>
       <Section title="Focus: the hold buffer" focus>
