@@ -5,8 +5,9 @@ import type { Check } from '../src/designs/check'
 import type { DesignDef } from '../src/designs/types'
 import { parseIn } from '../src/sim/jobs'
 import { CHECKS as base } from '../src/designs/base/checks'
+import { CHECKS as pipeline } from '../src/designs/pipeline/checks'
 
-const CHECKS: Record<string, Check[]> = { base }
+const CHECKS: Record<string, Check[]> = { base, pipeline }
 
 export const ALL: { design: DesignDef; checks: Check[] }[] = DESIGNS.map((design) => ({ design, checks: CHECKS[design.id] ?? [] }))
 

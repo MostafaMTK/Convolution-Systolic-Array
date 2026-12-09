@@ -3,13 +3,14 @@
 // =============================================================================
 // (blocks, wires, port pins, signals and the phase are explained by the shared
 // src/explain/hovers.ts from the design's BLOCKS and LINKS)
+import { arrayJob } from '../jobOf'
 import type { Engine } from '../../sim/engine'
 import type { Snap as Snapshot } from './state'
 import { unCmdTag, unPosTag } from './tags'
 import { hex, num } from '../../ui/format'
 import type { Explanation, Hover } from '../../explain/types'
 
-const jobOf = (s: Snapshot, e: Engine) => e.test.jobs[e.jobAtCycle(s.cycle)]
+const jobOf = (s: Snapshot, e: Engine) => arrayJob(s, e)
 const pix = (t: number) => { if (t < 0) return 'none yet'; const p = unPosTag(t); return `I[${p.r}][${p.c}]` }
 
 // ---------------------------------------------------------------------------- a PE

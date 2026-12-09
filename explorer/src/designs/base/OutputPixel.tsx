@@ -1,3 +1,4 @@
+import { arrayJobIndex } from '../jobOf'
 import type { Engine } from '../../sim/engine'
 import type { Snap as Snapshot } from './state'
 import { rescale } from '../../sim/jobs'
@@ -21,7 +22,7 @@ export function termProgress(s: Snapshot, n: number, K: number): { done: number;
  * what the chip actually sent.
  */
 export function OutputPixel({ n, snap, engine }: { n: number; snap: Snapshot; engine: Engine }) {
-  const jn = engine.jobAtCycle(snap.cycle)
+  const jn = arrayJobIndex(snap, engine)
   const job = engine.test.jobs[jn]
   const K = job.K, N = job.N, wout = N - K + 1
   const tag = snap.st.pe.tag_q[n]

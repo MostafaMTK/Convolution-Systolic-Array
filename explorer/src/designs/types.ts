@@ -43,7 +43,7 @@ export interface TourSetup { cycle: number; view: View; select?: string | null; 
 export interface TourStep { title: string; body: string; setup: (e: Engine) => TourSetup }
 
 /** Per-cycle event detection, with whatever memory of the previous cycles it needs. */
-export type Detector = (c: number, snap: { st: any; sig: any; inp: Inputs }, emit: (kind: string, label: string) => void) => void // eslint-disable-line @typescript-eslint/no-explicit-any
+export type Detector = (c: number, snap: { st: any; sig: any; inp: Inputs }, emit: (kind: string, label: string, job?: number) => void) => void // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** A button of the transport's "jump to" menu. */
 export interface Jump { label: string; kinds?: string[] }

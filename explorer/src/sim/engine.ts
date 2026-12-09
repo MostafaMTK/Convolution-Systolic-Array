@@ -68,7 +68,7 @@ export class Engine {
         if (j) this.events.push({ cycle: c, kind: 'accept', job: aj, label: `Job ${aj + 1} accepted: N=${j.N}, K=${j.K}, M=${j.M}, s=${j.s}` })
       }
       const job = Math.max(0, aj + (g.job_accept ? 1 : 0) - 1)
-      detect(c, { st, sig: g, inp }, (kind, label) => this.events.push({ cycle: c, kind, job, label }))
+      detect(c, { st, sig: g, inp }, (kind, label, j) => this.events.push({ cycle: c, kind, job: j ?? job, label }))
       if (g.job_accept) { this.acceptCycle.push(c); aj++ }
       if (g.out_valid && inp.out_ready && oj < this.outputs.length) {
         if (this.outputs[oj].length === 0) this.events.push({ cycle: c, kind: 'first_out', job: oj, label: `Job ${oj + 1}: first output word sent` })

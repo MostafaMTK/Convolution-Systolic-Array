@@ -4,6 +4,7 @@ import type { Job } from '../../sim/jobs'
 import { S_COMPUTE, S_FINISH, S_LOAD_IMAGE, S_LOAD_KERNEL, STATE_NAMES } from './state'
 import { unCmdTag, unPosTag } from './tags'
 import { useApp, useSnap } from '../../store'
+import { arrayJob } from '../jobOf'
 import { num } from '../../ui/format'
 import { timed } from '../../ui/prof'
 import { hoverFeeder, hoverPe, hoverPixel, hoverWeight } from './hovers'
@@ -24,10 +25,18 @@ function useAnimMs() {
   return speed > 24 ? 0 : Math.min(320, 700 / speed)
 }
 
-export function ArrayView() {
+/** What the narration above the array says (each design that reuses this view gives its own). */
+export type ArrayStory = (snap: Snapshot, job: Job) => { title: string; body: string }
+
+/** The array view of the output-stationary datapath, with a design's own narration. */
+export function makeArrayView(story: ArrayStory = baseStory) {
+  return function ArrayViewOf() { return <ArrayView story={story} /> }
+}
+
+export function ArrayView({ story = baseStory }: { story?: ArrayStory } = {}) {
   const snap = useSnap()
   const engine = useApp((s) => s.engine)
-  const job = engine.test.jobs[engine.jobAtCycle(snap.cycle)]
+  const job = arrayJob(snap, engine)
   const ms = useAnimMs()
   const explainOpen = useApp((s) => s.explainOpen)
   return (
@@ -35,7 +44,7 @@ export function ArrayView() {
     <div className="substrate @container h-full w-full overflow-y-auto @4xl:overflow-hidden">
     <div className="flex min-h-full w-full flex-col gap-4 p-4 @4xl:h-full @4xl:flex-row">
       <div className="flex h-[min(70vh,640px)] min-w-0 flex-col @4xl:h-auto @4xl:flex-1">
-        {!explainOpen && <Story snap={snap} job={job} />}
+        {!explainOpen && <Story {...story(snap, job)} />}
         <div className="min-h-0 flex-1">
           <svg viewBox={`0 0 ${VBW} ${VBH}`} className="h-full w-full" role="img"
             aria-label="The 8 by 8 systolic array at the current cycle">
@@ -78,7 +87,7 @@ function Defs() {
 }
 
 // ---------------------------------------------------------------------------- narration
-function Story({ snap, job }: { snap: Snapshot; job: Job }) {
+function baseStory(snap: Snapshot, job: Job): { title: string; body: string } {
   const { st, sig } = snap
   const c = st.ctrl
   let title = '', body = ''
@@ -109,6 +118,10 @@ function Story({ snap, job }: { snap: Snapshot; job: Job }) {
     title = STATE_NAMES[c.state] === 'IDLE' ? 'Waiting for a job' : STATE_NAMES[c.state]
     body = 'The array does nothing outside the compute phase. Step forward, or jump to the next event.'
   }
+  return { title, body }
+}
+
+function Story({ title, body }: { title: string; body: string }) {
   return (
     <div className="mb-1 max-w-[78ch] rounded-lg border border-sub-800 bg-sub-950/80 px-4 py-3 backdrop-blur">
       <div className="text-[15px] font-semibold text-sub-100">{title}</div>
