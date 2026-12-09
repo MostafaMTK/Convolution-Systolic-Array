@@ -28,6 +28,7 @@ const short = (f: string) => f.replace('.v', '')
 export function CodePanel() {
   const code = useApp((s) => s.code)
   const follow = useApp((s) => s.follow)
+  const full = useApp((s) => s.mode === 'full')
   const pe = useApp((s) => s.pe) ?? 0
   const { openCode, setFollow, selectPe, setHover } = useApp.getState()
   const snap = useSnap()
@@ -134,10 +135,12 @@ export function CodePanel() {
             {FILES.map((f) => <option key={f} value={f}>rtl/{f}</option>)}
           </select>
         )}
-        <button onClick={() => setFollow(!follow)} aria-pressed={follow}
-          className={`rounded-md border px-2.5 py-1 text-[12.5px] font-medium ${follow ? 'border-hot/70 bg-hot/15 text-hot' : 'border-sub-700 text-sub-300 hover:border-sub-400'}`}>
-          {follow ? 'Following the simulation' : 'Follow the simulation'}
-        </button>
+        {full && (
+          <button onClick={() => setFollow(!follow)} aria-pressed={follow}
+            className={`rounded-md border px-2.5 py-1 text-[12.5px] font-medium ${follow ? 'border-hot/70 bg-hot/15 text-hot' : 'border-sub-700 text-sub-300 hover:border-sub-400'}`}>
+            {follow ? 'Following the simulation' : 'Follow the simulation'}
+          </button>
+        )}
         {!follow && <span className="truncate text-[12px] text-sub-400">{lineCount} lines</span>}
         <button className="ml-auto rounded-md px-2 py-1 text-[12.5px] text-sub-300 hover:bg-sub-800 hover:text-sub-100"
           onClick={() => navigator.clipboard?.writeText(src)}>Copy</button>

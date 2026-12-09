@@ -22,6 +22,8 @@ export interface Block {
   badge?: (s: Snapshot) => string
   busy?: (s: Snapshot) => boolean
   drill?: 'array'
+  /** has a logic view (see src/logic/bind.ts) */
+  logic?: boolean
 }
 
 export interface Wire {
@@ -227,6 +229,11 @@ export const LINKS: Link[] = [
     live: (s) => !!s.sig.wt_rd_en,
   },
   {
+    id: 'wt_busy', kind: 'control', from: ['weight_feeder', 'top', 0.9], to: ['output_side', 'bottom', 0.25], label: 'port in use',
+    wires: [w('wt_rd_en', 1, (s) => s.sig.wt_rd_en), w('wt_rd_bank', 1, (s) => s.sig.wt_rd_bank)],
+    live: (s) => !!s.sig.wt_rd_en,
+  },
+  {
     id: 'tok', kind: 'bus', from: ['weight_feeder', 'bottom', 0.5], to: ['pe_array', 'top', 0.5], label: 'tokens',
     wires: [
       w('tok_w', 8, (s) => s.sig.tok_w), w('tok_shift', 1, (s) => s.sig.tok_shift), w('tok_mac', 1, (s) => s.sig.tok_mac),
@@ -247,6 +254,7 @@ export const LINKS: Link[] = [
   {
     id: 'tile', kind: 'control', from: ['controller', 'bottom', 0.97], to: ['output_writer', 'right', 0.3], label: 'tile position',
     wires: [
+      w('job_accept', 1, (s) => s.sig.job_accept),
       w('tile_r0', 7, (s) => s.sig.tile_r0), w('tile_c0', 7, (s) => s.sig.tile_c0),
       w('tile_last_in_band', 1, (s) => s.sig.tile_last_in_band), w('tile_last_band', 1, (s) => s.sig.tile_last_band),
       w('wout', 7, (s) => s.sig.wout), w('total_words', 10, (s) => s.sig.total_words),
@@ -290,7 +298,8 @@ export const LINKS: Link[] = [
     id: 'os_ctl', kind: 'control', from: ['output_side', 'top', 0.5], to: ['controller', 'right', 0.5], label: 'progress',
     wires: [
       w('words_sent', 10, (s) => s.sig.words_sent), w('all_sent', 1, (s) => s.sig.all_sent),
-      w('out_active', 1, (s) => s.sig.out_active, -1), w('last_word_bytes', 2, (s) => s.sig.last_word_bytes, -1),
+      w('out_active', 1, (s) => s.sig.out_active, -1), w('job_accept', 1, (s) => s.sig.job_accept, -1),
+      w('total_words', 10, (s) => s.sig.total_words, -1), w('last_word_bytes', 2, (s) => s.sig.last_word_bytes, -1),
     ],
     live: (s) => !!s.sig.os_transfer,
   },
@@ -383,3 +392,13 @@ export function bundleSpan(l: Link): number {
   const ls = wireLanes(l)
   return ls.length ? ls[ls.length - 1].offset - ls[0].offset + (ls[0].width + ls[ls.length - 1].width) / 2 : 0
 }
+
+// ---------------------------------------------------------------------------- cables
+/** Cable thickness in the block diagram: 2 px for a few bits, up to 6 px for the widest buses. */
+export const cableWidth = (l: Link) => {
+  const bits = l.wires.reduce((a, w) => a + w.width, 0)
+  return Math.min(6, 2 + Math.log2(Math.max(1, bits)) * 0.55)
+}
+
+/** The signals of a link in the order of its strip of dots: forward control, numbers, data; then those going back. */
+export const stripOrder = (l: Link) => lanesOf(l).flatMap((ln) => ln.wires)

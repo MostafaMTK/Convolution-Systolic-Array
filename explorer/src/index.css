@@ -69,6 +69,10 @@ body {
 .port-pin:hover .port-pin-box { stroke: var(--color-mem); fill: var(--color-mem); }
 .port-pin:hover .port-pin-text { fill: var(--color-mem); }
 
+/* a signal dot on a cable */
+.strip-dot { transition: r .1s; }
+.strip-dot:hover { r: 4.5; stroke: var(--color-ctl); stroke-width: 1.5; }
+
 /* code panel (Shiki output) */
 .code pre { margin: 0; padding: 12px 0; background: transparent !important; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; counter-reset: ln; }
 .code .line { display: inline-block; width: 100%; padding: 0 16px 0 0; }
