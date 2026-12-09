@@ -152,14 +152,30 @@ module controller (
     end
 
     // ---- numbers that follow from the configuration --------------------------
-    wire [8:0]  k_sq       = k * k;
-    wire [12:0] n_sq       = n * n;
-    wire [11:0] out_pixels = wout * wout;
+    // All registered (ws-optimized A2): kernel and image word counts are taken
+    // from cfg at acceptance (needed in the very next cycles); Wout, Wout^2 and
+    // the word total settle a few cycles later, long before COMPUTE. This keeps
+    // the multipliers off the in_ready / SRAM / segment-decision paths.
+    reg  [6:0]  kernel_words_r;
+    reg  [10:0] image_words_r;
+    reg  [6:0]  wout_r;
+    reg  [11:0] out_pixels;                                 // Wout^2, up to 3969
+    reg  [9:0]  total_words_r;
 
-    assign wout            = n - {2'b00, k} + 7'd1;
-    assign kernel_words    = (k_sq + 9'd3) >> 2;
-    assign image_words     = (n_sq + 13'd3) >> 2;
-    assign total_words     = (out_pixels + 12'd3) >> 2;
+    always @(posedge clk) begin
+        if (job_accept) begin
+            kernel_words_r <= ({4'd0, cfg_kernel_size} * {4'd0, cfg_kernel_size} + 9'd3) >> 2;
+            image_words_r  <= ({6'd0, cfg_image_size} * {6'd0, cfg_image_size} + 13'd3) >> 2;
+        end
+        wout_r        <= n - {2'b00, k} + 7'd1;
+        out_pixels    <= wout_r * wout_r;
+        total_words_r <= (out_pixels + 12'd3) >> 2;
+    end
+
+    assign wout            = wout_r;
+    assign kernel_words    = kernel_words_r;
+    assign image_words     = image_words_r;
+    assign total_words     = total_words_r;
     assign last_word_bytes = out_pixels[1:0];
 
     wire       big     = (k > 5'd8);                       // four kernel chunks
@@ -191,7 +207,9 @@ module controller (
     reg  [7:0] j;                           // slot of the current segment
 
     // ---- room for the final rows in the circular output buffer -------------
-    wire [12:0] pair_end = ({6'd0, nx_r} + {6'd0, r_step}) * {6'd0, wout};
+    // pair_end = (nx_r + r_step) * Wout as a running sum (no multiplier)
+    reg  [12:0] pair_end;
+    wire [12:0] band_step = split ? {4'd0, wout, 2'b00} : {5'd0, wout, 1'b0};  // r_step * Wout
     wire [12:0] band_end = (pair_end > {1'b0, out_pixels}) ? {1'b0, out_pixels} : pair_end;
     wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
     wire        room_ok  = (band_end <= room_end);
@@ -265,6 +283,9 @@ module controller (
         cmd_b <= s_b;
         cmd_m <= s_m[5:0];
 
+        if (state != S_COMPUTE)
+            pair_end <= band_step;
+
         if (job_accept) begin
             nx_r  <= 7'd0;
             nx_ci <= 2'd0;
@@ -280,8 +301,9 @@ module controller (
                 if (big && nx_ci != 2'd3) begin
                     nx_ci <= nx_ci + 2'd1;
                 end else begin
-                    nx_ci <= 2'd0;
-                    nx_r  <= nx_r + r_step;
+                    nx_ci    <= 2'd0;
+                    nx_r     <= nx_r + r_step;
+                    pair_end <= pair_end + band_step;
                 end
             end else if (pending && pend_cnt != 5'd0) begin
                 pend_cnt <= pend_cnt - 5'd1;

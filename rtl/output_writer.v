@@ -67,7 +67,8 @@ module output_writer (
 );
 
     wire [5:0]  w_last     = wout[5:0] - 6'd1;
-    wire [12:0] out_pixels = wout * wout;
+    reg  [12:0] out_pixels;                         // Wout^2, registered (A2)
+    always @(posedge clk) out_pixels <= wout * wout;
 
     // -------------------------------------------------------------------------
     // exit 1, not final: psum for the next chunk
