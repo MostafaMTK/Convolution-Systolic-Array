@@ -113,10 +113,13 @@ module conv_accel (
     wire [8:0]      ch_start;
     wire [9*7-1:0]  ch_ra;
     wire [9*2-1:0]  ch_v0w;
-    wire [7:0]      px_rd_en, px_rd_bank;
-    wire [8*9-1:0]  px_rd_addr;
+    wire [9:0]      px_rd_en, px_rd_bank;     // 0..7: stream B of feeder f, 8/9: stream A of feeder 0/4
+    wire [10*9-1:0] px_rd_addr;
     wire [8*8-1:0]  feeder_px;
-    wire [31:0]     img_p0_bank0, img_p0_bank1, img_p1_bank0, img_p1_bank1;
+    wire [9*32-1:0] ch_word;                  // vertical reuse: cur_b of feeder f-1
+    wire [31:0]     img_p1_bank0, img_p1_bank1;
+
+    assign ch_word[31:0] = 32'd0;
 
     assign ch_start[0]  = fd_start;
     assign ch_ra[6:0]   = fd_ra;
@@ -124,25 +127,36 @@ module conv_accel (
 
     // split mode (K <= 4): feeders 4..7 serve the second half of the snake,
     // rows r+2.., and start together with feeder 0 (feeder 4 adds ROW = 4,
-    // so it gets r - 2).
+    // so it gets r - 2). Feeder 4 then heads its own chain (reads stream A).
     genvar f;
     generate
         for (f = 0; f < 8; f = f + 1) begin : feeder
             wire       st_in  = (f == 4 && split) ? fd_start     : ch_start[f];
             wire [6:0] ra_in  = (f == 4 && split) ? fd_ra - 7'd2 : ch_ra[7*f +: 7];
             wire [1:0] v0w_in = (f == 4 && split) ? fd_v0w       : ch_v0w[2*f +: 2];
+            wire       rda_en, rda_bank;
+            wire [8:0] rda_addr;
             pixel_feeder #(.ROW(f)) u_feeder (
                 .clk (clk), .rst_n (rst_n), .n (n),
+                .head ((f == 0) ? 1'b1 : (f == 4) ? split : 1'b0),
                 .start_in (st_in), .ra_in (ra_in), .v0w_in (v0w_in),
                 .start_out (ch_start[f+1]), .ra_q (ch_ra[7*(f+1) +: 7]),
                 .v0w_q (ch_v0w[2*(f+1) +: 2]),
-                .rd_en (px_rd_en[f]), .rd_bank (px_rd_bank[f]),
-                .rd_addr (px_rd_addr[9*f +: 9]),
-                // feeders 0..3 read through port 0, feeders 4..7 through port 1
-                .dout_bank0 ((f < 4) ? img_p0_bank0 : img_p1_bank0),
-                .dout_bank1 ((f < 4) ? img_p0_bank1 : img_p1_bank1),
+                .chain_in (ch_word[32*f +: 32]), .cur_b (ch_word[32*(f+1) +: 32]),
+                .rdb_en (px_rd_en[f]), .rdb_bank (px_rd_bank[f]),
+                .rdb_addr (px_rd_addr[9*f +: 9]),
+                .rda_en (rda_en), .rda_bank (rda_bank), .rda_addr (rda_addr),
+                .dout_bank0 (img_p1_bank0), .dout_bank1 (img_p1_bank1),
                 .pixel (feeder_px[8*f +: 8])
             );
+            if (f == 0) begin : a0
+                assign px_rd_en[8] = rda_en;  assign px_rd_bank[8] = rda_bank;
+                assign px_rd_addr[9*8 +: 9] = rda_addr;
+            end
+            if (f == 4) begin : a4
+                assign px_rd_en[9] = rda_en;  assign px_rd_bank[9] = rda_bank;
+                assign px_rd_addr[9*9 +: 9] = rda_addr;
+            end
         end
     endgenerate
 
@@ -153,7 +167,6 @@ module conv_accel (
         .wb_en (ib_en && load_image), .wb_bank (ib_bank), .wb_addr (ib_addr),
         .wb_data (ib_data), .wb_mask (ib_mask),
         .rd_en (px_rd_en), .rd_bank (px_rd_bank), .rd_addr (px_rd_addr),
-        .p0_dout_bank0 (img_p0_bank0), .p0_dout_bank1 (img_p0_bank1),
         .p1_dout_bank0 (img_p1_bank0), .p1_dout_bank1 (img_p1_bank1)
     );
 

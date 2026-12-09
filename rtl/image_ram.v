@@ -8,9 +8,10 @@
 //   32 rows per bank x 16 words = 512 words = one 2 KB macro. 64 rows fit.
 //
 // PORTS OF EACH MACRO (sky130_sram_2kbyte_1rw1r_32x512_8)
-//   port 0 (read/write): image writes while loading, feeder 0..3 reads while
-//                        computing
-//   port 1 (read only) : feeder 4..7 reads
+//   port 0 (read/write): image writes (no reads: free for ws-optimized A3/A4)
+//   port 1 (read only) : every feeder read (stream B of feeders 0..7, stream A
+//                        of the chain heads: feeder 0, and feeder 4 in split
+//                        mode); pixel_feeder.v: at most one per bank per cycle
 //
 // SRAM CONVENTIONS (OpenRAM macros)
 //   csb = chip select, ACTIVE LOW;  web = write enable, ACTIVE LOW
@@ -36,17 +37,15 @@ module image_ram (
     input      [31:0]  wb_data,
     input      [3:0]   wb_mask,
 
-    // ---- read requests of the 8 pixel feeders --------------------------------
-    input      [7:0]   rd_en,               // feeder f at bit f
-    input      [7:0]   rd_bank,
-    input      [8*9-1:0] rd_addr,           // feeder f at [9*f +: 9]
+    // ---- read requests: 8 stream-B reads, then stream A of feeders 0 and 4 ---
+    input      [9:0]   rd_en,               // request q at bit q
+    input      [9:0]   rd_bank,
+    input      [10*9-1:0] rd_addr,          // request q at [9*q +: 9]
 
-    // ---- read data: port 0 and port 1 of each bank ---------------------------
+    // ---- port-1 read data of each bank ---------------------------------------
     // (REGISTERED here, next to the macros: valid 2 cycles after the read,
     //  so the long wires to the feeders start at a flip-flop, not a macro pin)
-    output reg [31:0]  p0_dout_bank0,       // -> feeders 0..3
-    output reg [31:0]  p0_dout_bank1,
-    output reg [31:0]  p1_dout_bank0,       // -> feeders 4..7
+    output reg [31:0]  p1_dout_bank0,
     output reg [31:0]  p1_dout_bank1
 );
 
@@ -74,17 +73,10 @@ module image_ram (
             end else if (wb_en && wb_bank == b) begin
                 p0_csb[b] = 1'b0;  p0_web[b] = 1'b0;
                 p0_addr[9*b +: 9] = wb_addr;  p0_din[32*b +: 32] = wb_data;  p0_mask[4*b +: 4] = wb_mask;
-            end else begin
-                // ... otherwise a read by feeder 0..3
-                for (f = 0; f < 4; f = f + 1)
-                    if (rd_en[f] && rd_bank[f] == b) begin
-                        p0_csb[b]  = 1'b0;
-                        p0_addr[9*b +: 9] = rd_addr[9*f +: 9];
-                    end
             end
 
-            // port 1: a read by feeder 4..7
-            for (f = 4; f < 8; f = f + 1)
+            // port 1: the feeder read that targets this bank
+            for (f = 0; f < 10; f = f + 1)
                 if (rd_en[f] && rd_bank[f] == b) begin
                     p1_csb[b]  = 1'b0;
                     p1_addr[9*b +: 9] = rd_addr[9*f +: 9];
@@ -99,13 +91,10 @@ module image_ram (
     // -------------------------------------------------------------------------
     // macro outputs, caught on the only edge where they are valid
     wire [31:0] m_p0_bank0, m_p0_bank1, m_p1_bank0, m_p1_bank1;
-    reg  [1:0]  p0_rd_q, p1_rd_q;           // a read was started last cycle
+    reg  [1:0]  p1_rd_q;                    // a read was started last cycle
 
     always @(posedge clk) begin
-        p0_rd_q <= ~p0_csb & p0_web;        // port 0 enabled and not writing
         p1_rd_q <= ~p1_csb;
-        if (p0_rd_q[0]) p0_dout_bank0 <= m_p0_bank0;
-        if (p0_rd_q[1]) p0_dout_bank1 <= m_p0_bank1;
         if (p1_rd_q[0]) p1_dout_bank0 <= m_p1_bank0;
         if (p1_rd_q[1]) p1_dout_bank1 <= m_p1_bank1;
     end
