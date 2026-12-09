@@ -5,8 +5,14 @@ Goal: take the clean `weight-stationary` design and apply two kinds of optimizat
 three graded axes (Time, Area, Energy). This file covers how the design works, what to try, in which order,
 how to measure, and when to stop.
 
-Repo: `MostafaMTK/Convolution-Systolic-Array`. Start from `origin/weight-stationary` and work on a new branch,
-`ws-optimized`. Never push to `main`.
+Repo: `MostafaMTK/Convolution-Systolic-Array`.
+
+**Work on a separate branch.** Create a new branch `ws-optimized` from `origin/weight-stationary`
+(`git switch -c ws-optimized origin/weight-stationary`) and do all commits and pushes there
+(`git push -u origin ws-optimized`).
+- Do **not** commit to `weight-stationary`: it is the clean reference design, and the comparison report uses
+  its numbers.
+- Do not commit to `base-optimized`, `pipeline`, `reports` or `main` either. Never push to `main`.
 
 ---
 
