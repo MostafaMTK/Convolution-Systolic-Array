@@ -1,19 +1,12 @@
 import { useEffect, useRef } from 'react'
-import type { EventKind } from '../sim/engine'
-import { STATE_NAMES } from '../sim/state'
+import { D } from '../designs/active'
 import { useApp } from '../store'
 import { hoverPhase } from '../explain/hovers'
 
 const SPEEDS = [1, 2, 4, 8, 16, 32, 100, 400, 2000]
-const PHASE_COLOR = ['#26315f', '#d46ba8', '#b0559a', '#45c4e6', '#5fcf8c', '#e7a83c']
+const PHASE_COLOR = D.PHASE_COLOR
 
-const JUMPS: { label: string; kinds?: EventKind[] }[] = [
-  { label: 'Any event' },
-  { label: 'Phase change', kinds: ['phase', 'accept', 'done'] },
-  { label: 'Tile start', kinds: ['tile_start'] },
-  { label: 'Tile results', kinds: ['result_out'] },
-  { label: 'Output', kinds: ['band_ready', 'first_out', 'done'] },
-]
+const JUMPS = D.JUMPS
 
 function Btn(p: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   const { label, children, className, ...rest } = p
@@ -102,8 +95,8 @@ export function Transport() {
         <div className="ml-auto flex items-baseline gap-3">
           <span onMouseEnter={() => useApp.getState().setHover(hoverPhase)} onMouseLeave={() => useApp.getState().setHover(null)}
             className="cursor-help rounded-md px-2 py-0.5 font-mono text-[12px] font-medium"
-            style={{ background: PHASE_COLOR[snap.st.ctrl.state] + '33', color: PHASE_COLOR[snap.st.ctrl.state] === '#26315f' ? '#a7b0d6' : PHASE_COLOR[snap.st.ctrl.state] }}>
-            {STATE_NAMES[snap.st.ctrl.state]}
+            style={{ background: PHASE_COLOR[D.phaseOf(snap.st)] + '33', color: PHASE_COLOR[D.phaseOf(snap.st)] === '#26315f' ? '#a7b0d6' : PHASE_COLOR[D.phaseOf(snap.st)] }}>
+            {D.STATE_NAMES[D.phaseOf(snap.st)]}
           </span>
           <label className="flex items-baseline gap-1.5 text-[12.5px] text-sub-400">
             Cycle

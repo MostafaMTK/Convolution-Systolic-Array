@@ -3,8 +3,7 @@ import { Engine, type Snapshot } from './sim/engine'
 import type { Test } from './sim/jobs'
 import { PRESETS } from './data/repo'
 import type { Hover } from './explain/types'
-import { BLOCKS } from './graph/overview'
-import { TOUR } from './explain/tour'
+import { D } from './designs/active'
 
 export type View = 'overview' | 'array'
 
@@ -67,7 +66,7 @@ interface AppState {
 const firstInteresting = (e: Engine) => e.acceptCycle[0] ?? 0
 
 const initial = PRESETS.find((t) => t.name === 'p1') ?? PRESETS[0]
-const initialEngine = new Engine(initial)
+const initialEngine = new Engine(initial, D)
 
 export const useApp = create<AppState>((set, get) => ({
   engine: initialEngine,
@@ -91,7 +90,7 @@ export const useApp = create<AppState>((set, get) => ({
   tip: null,
 
   loadTest: (t) => {
-    const engine = new Engine(t)
+    const engine = new Engine(t, D)
     set({ engine, test: t, cycle: firstInteresting(engine), playing: false, pe: null })
   },
   setCycle: (c) => {
@@ -106,7 +105,7 @@ export const useApp = create<AppState>((set, get) => ({
     set({ selected: id })
     // in debugger mode, selecting a block shows that block's code
     if (id && get().follow) {
-      const file = BLOCKS.find((b) => b.id === id)?.file
+      const file = D.BLOCKS.find((b) => b.id === id)?.file
       if (file) set({ code: { file } })
     }
   },
@@ -114,13 +113,13 @@ export const useApp = create<AppState>((set, get) => ({
   selectPe: (n) => {
     set({ pe: n })
     // in debugger mode, picking a PE shows the PE code
-    if (n !== null && get().follow) set({ code: { file: 'pe.v' } })
+    if (n !== null && get().follow) set({ code: { file: D.defaultFile.pe } })
   },
   setHover: (h) => { if (get().hover?.key !== h?.key) set({ hover: h }) },
   tourGo: (step) => {
-    if (step === null || step < 0 || step >= TOUR.length) return set({ tour: null })
+    if (step === null || step < 0 || step >= D.TOUR.length) return set({ tour: null })
     const e = get().engine
-    const t = TOUR[step].setup(e)
+    const t = D.TOUR[step].setup(e)
     set({
       tour: step, playing: false, explainOpen: true, view: t.view,
       cycle: Math.max(0, Math.min(e.cycles - 1, t.cycle)),
@@ -131,7 +130,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setFollow: (on) => {
     const cur = get().code
-    set({ follow: on, code: on ? (cur ?? { file: get().view === 'array' ? 'pe.v' : 'controller.v' }) : cur })
+    set({ follow: on, code: on ? (cur ?? { file: get().view === 'array' ? D.defaultFile.array : D.defaultFile.overview }) : cur })
   },
   set: (p) => set(p),
 }))

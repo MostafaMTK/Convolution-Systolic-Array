@@ -1,7 +1,8 @@
-import type { Engine, Snapshot } from '../sim/engine'
-import { rescale } from '../sim/jobs'
-import { unCmdTag } from '../sim/tags'
-import { num } from '../ui/format'
+import type { Engine } from '../../sim/engine'
+import type { Snap as Snapshot } from './state'
+import { rescale } from '../../sim/jobs'
+import { unCmdTag } from './tags'
+import { num } from '../../ui/format'
 
 /** How far the PE is in its tile: products already added, and the one added now (or -1). */
 export function termProgress(s: Snapshot, n: number, K: number): { done: number; cur: number } | null {

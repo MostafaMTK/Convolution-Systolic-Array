@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { GLOSSARY } from '../explain/glossary'
-import { activities, phaseStory, progress } from '../explain/now'
-import { question } from '../explain/quiz'
-import { TOUR } from '../explain/tour'
+import { D } from '../designs/active'
 import type { Explanation } from '../explain/types'
 import { ROLE_COLOR } from '../graph/overview'
 import { useApp, useSnap } from '../store'
@@ -22,7 +19,7 @@ export function Explainer() {
     <aside className="flex h-full w-[clamp(260px,22vw,340px)] shrink-0 flex-col border-r border-sub-800 bg-sub-950" aria-label="Explanation">
       <div className="flex items-center justify-between border-b border-sub-800 px-4 py-2">
         <h2 className="text-[13.5px] font-semibold text-sub-100">
-          {tour !== null ? `Guided tour, step ${tour + 1} of ${TOUR.length}` : hover ? 'About this' : `What happens at cycle ${snap.cycle}`}
+          {tour !== null ? `Guided tour, step ${tour + 1} of ${D.TOUR.length}` : hover ? 'About this' : `What happens at cycle ${snap.cycle}`}
         </h2>
         <button className="text-[12px] text-sub-400 hover:text-sub-100" onClick={() => set({ explainOpen: false })} aria-label="Hide the explanations">Hide</button>
       </div>
@@ -54,9 +51,9 @@ function Now() {
   const snap = useSnap()
   const engine = useApp((s) => s.engine)
   const job = engine.test.jobs[engine.jobAtCycle(snap.cycle)]
-  const story = timed('story', () => phaseStory(snap, job))
-  const acts = timed('activities', () => activities(snap))
-  const p = timed('progress', () => progress(snap, engine))
+  const story = timed('story', () => D.phaseStory(snap, job))
+  const acts = timed('activities', () => D.activities(snap))
+  const p = timed('progress', () => D.progress(snap, engine))
   return (
     <div className="flex flex-col gap-4">
       <section>
@@ -139,18 +136,18 @@ export function ExplanationCard({ x }: { x: Explanation }) {
 
 function TourCard({ step }: { step: number }) {
   const { tourGo } = useApp.getState()
-  const t = TOUR[step]
+  const t = D.TOUR[step]
   return (
     <div className="flex flex-col gap-3">
       <div className="flex gap-1" aria-hidden>
-        {TOUR.map((_, k) => <span key={k} className={`h-1 flex-1 rounded ${k <= step ? 'bg-dp' : 'bg-sub-800'}`} />)}
+        {D.TOUR.map((_, k) => <span key={k} className={`h-1 flex-1 rounded ${k <= step ? 'bg-dp' : 'bg-sub-800'}`} />)}
       </div>
       <h3 className="text-[16px] font-semibold leading-snug text-sub-100">{t.title}</h3>
       <p className="text-[13.5px] leading-relaxed text-sub-200"><Linked text={t.body} /></p>
       <div className="mt-1 flex gap-2">
         <button onClick={() => tourGo(step - 1)} disabled={step === 0}
           className="rounded-md border border-sub-700 px-3 py-1.5 text-[12.5px] text-sub-200 hover:border-sub-400 disabled:opacity-40">Back</button>
-        {step < TOUR.length - 1
+        {step < D.TOUR.length - 1
           ? <button onClick={() => tourGo(step + 1)} className="rounded-md bg-dp px-3 py-1.5 text-[12.5px] font-semibold text-sub-950 hover:brightness-110">Next</button>
           : <button onClick={() => tourGo(null)} className="rounded-md bg-out px-3 py-1.5 text-[12.5px] font-semibold text-sub-950 hover:brightness-110">Finish the tour</button>}
         <button onClick={() => tourGo(null)} className="ml-auto text-[12.5px] text-sub-400 hover:text-sub-100">End tour</button>
@@ -164,7 +161,7 @@ function Quiz() {
   const snap = useSnap()
   const pe = useApp((s) => s.pe)
   const step = useApp((s) => s.step)
-  const q = useMemo(() => question(snap, pe), [snap.cycle, pe]) // eslint-disable-line react-hooks/exhaustive-deps
+  const q = useMemo(() => D.question(snap, pe), [snap.cycle, pe]) // eslint-disable-line react-hooks/exhaustive-deps
   const [guess, setGuess] = useState('')
   const [shown, setShown] = useState(false)
   useEffect(() => { setGuess(''); setShown(false) }, [q?.text])
@@ -197,7 +194,7 @@ function Glossary() {
       {open && (
         <div className="absolute bottom-full left-0 z-50 mb-2 max-h-[60vh] w-[320px] overflow-y-auto rounded-lg border border-sub-700 bg-sub-900 p-3 shadow-2xl">
           <dl className="flex flex-col gap-2">
-            {Object.values(GLOSSARY).map((g) => (
+            {Object.values(D.GLOSSARY).map((g) => (
               <div key={g.term}><dt className="text-[12.5px] font-semibold text-sub-100">{g.term}</dt><dd className="text-[12px] leading-snug text-sub-300">{g.def}</dd></div>
             ))}
           </dl>

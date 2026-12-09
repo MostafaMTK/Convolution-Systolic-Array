@@ -4,12 +4,9 @@
 // Each step moves the simulation to a real cycle of the loaded job (found from its events,
 // so the tour works for any job), picks the view and what to highlight, and explains.
 // =============================================================================
-import type { Engine } from '../sim/engine'
-import { S_COMPUTE, S_LOAD_IMAGE, S_LOAD_KERNEL } from '../sim/state'
-import type { View } from '../store'
-
-export interface TourSetup { cycle: number; view: View; select?: string | null; pe?: number | null; code?: string | null }
-export interface TourStep { title: string; body: string; setup: (e: Engine) => TourSetup }
+import type { Engine } from '../../sim/engine'
+import { S_COMPUTE, S_LOAD_IMAGE, S_LOAD_KERNEL } from './state'
+import type { TourStep } from '../types'
 
 /** First cycle of job 0 where the controller is in `state`, plus `after` cycles. */
 function inState(e: Engine, state: number, after = 0): number {

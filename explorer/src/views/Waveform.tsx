@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { STATE_NAMES } from '../sim/state'
-import { TRACES } from '../sim/engine'
+import { D } from '../designs/active'
 import { useApp } from '../store'
 import { hoverSignal } from '../explain/hovers'
 import { timed } from '../ui/prof'
@@ -9,7 +8,7 @@ const ROWS = ['clk', 'rst_n', 'start', 'ready', 'in_valid', 'in_ready', 'in_data
   'tok_mac', 'tok_w', 'top_res_valid', 'row_valid', 'words_ready', 'out_valid', 'out_ready', 'out_data', 'words_sent', 'done']
 const ROW_H = 20, LABEL_W = 132, HEAD_H = 18
 const CHAR_W = 6.02            // width of one character of 10px IBM Plex Mono
-const width = (name: string) => (name === 'clk' ? 1 : TRACES.find((t) => t.name === name)?.width ?? 1)
+const width = (name: string) => (name === 'clk' ? 1 : D.TRACES.find((t) => t.name === name)?.width ?? 1)
 
 export function Waveform() {
   const engine = useApp((s) => s.engine)
@@ -99,7 +98,7 @@ export function Waveform() {
         g.beginPath()
         g.moveTo(a, ym); g.lineTo(a + m, y0); g.lineTo(b - m, y0); g.lineTo(b, ym); g.lineTo(b - m, y1); g.lineTo(a + m, y1); g.closePath()
         g.stroke()
-        const label = name === 'state' ? STATE_NAMES[tr[cy]] : wd > 12 ? tr[cy].toString(16).padStart(Math.ceil(wd / 4), '0') : String(tr[cy])
+        const label = name === 'state' ? D.STATE_NAMES[tr[cy]] : wd > 12 ? tr[cy].toString(16).padStart(Math.ceil(wd / 4), '0') : String(tr[cy])
         // the font is monospaced: no need to measure each label
         const fit = Math.floor((b - a - 8) / CHAR_W)
         if (fit >= 2) {

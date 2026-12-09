@@ -9,7 +9,7 @@
 // =============================================================================
 import type { Test } from './jobs'
 import { pack } from './jobs'
-import type { Inputs, Sig } from './state'
+import type { Inputs, PortSig as Sig } from '../designs/types'
 
 export interface DriverState {
   mode: 'reset' | 'delay' | 'starting' | 'install' | 'sending' | 'end'

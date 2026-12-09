@@ -1,8 +1,8 @@
 // =============================================================================
 // quiz.ts - "check yourself": predict what the next clock edge does
 // =============================================================================
-import type { Snapshot } from '../sim/engine'
-import { unPosTag } from '../sim/tags'
+import type { Snap as Snapshot } from './state'
+import { unPosTag } from './tags'
 
 export interface Question { text: string; answer: number; why: string }
 

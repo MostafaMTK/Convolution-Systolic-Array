@@ -20,37 +20,10 @@
 export const S_IDLE = 0, S_LOAD_KERNEL = 1, S_LOAD_IMAGE = 2, S_COMPUTE = 3, S_FINISH = 4, S_DONE = 5
 export const STATE_NAMES = ['IDLE', 'LOAD_KERNEL', 'LOAD_IMAGE', 'COMPUTE', 'FINISH', 'DONE']
 
-/** Top-level input ports for one cycle. */
-export interface Inputs {
-  rst_n: number
-  cfg_image_size: number
-  cfg_kernel_size: number
-  cfg_scale: number
-  cfg_shift: number
-  start: number
-  in_data: number
-  in_valid: number
-  out_ready: number
-}
-
-/** One SRAM macro: memory, the input registers latched on the last edge, and dout. */
-export interface Sram {
-  mem: Uint32Array
-  // port 0 (read/write), latched on the edge
-  csb0: number; web0: number; mask0: number; addr0: number; din0: number
-  // port 1 (read only)
-  csb1: number; addr1: number
-  dout0: number; dout1: number
-  /** dout is valid in this cycle (a read was latched on the last edge) */
-  dout0_ok: number; dout1_ok: number
-}
-
-export function newSram(words: number): Sram {
-  return {
-    mem: new Uint32Array(words), csb0: 1, web0: 1, mask0: 0, addr0: 0, din0: 0,
-    csb1: 1, addr1: 0, dout0: 0, dout1: 0, dout0_ok: 0, dout1_ok: 0,
-  }
-}
+import type { Sram } from '../../sim/sram'
+import { newSram } from '../../sim/sram'
+export type { Inputs } from '../types'
+export type { Sram, PortReq } from '../../sim/sram'
 
 export interface State {
   // ---- controller.v ----
@@ -161,8 +134,7 @@ export function newState(): State {
 
 export const cloneState = (s: State): State => structuredClone(s)
 
-/** One SRAM port request, as the RAM wrappers drive it (csb/web active low). */
-export interface PortReq { csb: number; web: number; mask: number; addr: number; din: number }
+import type { PortReq } from '../../sim/sram'
 
 /** Every wire of one cycle. Names follow the RTL (top-level wire names where they exist). */
 export interface Sig {
@@ -216,3 +188,6 @@ export interface Sig {
   // ports
   ready: number; out_valid: number; out_data: number
 }
+
+/** One cycle of this design, as the engine serves it. */
+export type Snap = import('../../sim/engine').Snapshot<State, Sig>

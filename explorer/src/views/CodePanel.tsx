@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HighlighterCore } from 'shiki/core'
-import { RTL } from '../data/repo'
+import { D } from '../designs/active'
 import { probesByFile, type PlacedProbe } from '../explain/probes'
 import { useApp, useSnap } from '../store'
 import { timed } from '../ui/prof'
@@ -19,10 +19,10 @@ function highlighter() {
   return hl
 }
 
+const RTL = D.RTL
 const FILES = Object.keys(RTL).sort()
 // the order a reader meets the files in, for the debugger tabs
-const TAB_ORDER = ['controller.v', 'input_side.v', 'image_ram.v', 'pixel_feeder.v', 'weight_feeder.v', 'pe.v',
-  'pe_array.v', 'rescale.v', 'output_writer.v', 'out_ram.v', 'output_side.v', 'conv_accel.v']
+const TAB_ORDER = D.TAB_ORDER
 const short = (f: string) => f.replace('.v', '')
 
 export function CodePanel() {
@@ -39,6 +39,7 @@ export function CodePanel() {
   const file = code?.file ?? 'conv_accel.v'
   const src = RTL[file] ?? ''
   const focus = { pe }
+  const focus_ = D.FOCUS.find((f) => f.file === file)
 
   useEffect(() => {
     let alive = true
@@ -64,7 +65,7 @@ export function CodePanel() {
   }, [html, code]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // which probes of each file are active this cycle (for the tab dots)
-  const all = probesByFile()
+  const all = probesByFile(D)
   const activeIn = (f: string) => (all.get(f) ?? []).filter((p) => p.active(snap, focus))
   const here = follow ? activeIn(file) : []
 
@@ -131,7 +132,7 @@ export function CodePanel() {
         {!follow && (
           <select value={file} onChange={(e) => openCode({ file: e.target.value })}
             className="rounded-md border border-sub-700 bg-sub-900 px-2 py-1 font-mono text-[12.5px] text-sub-100">
-            {FILES.map((f) => <option key={f} value={f}>rtl/{f}</option>)}
+            {FILES.map((f) => <option key={f} value={f}>{D.id}/rtl/{f}</option>)}
           </select>
         )}
         <button onClick={() => setFollow(!follow)} aria-pressed={follow}
@@ -162,14 +163,14 @@ export function CodePanel() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-sub-800 bg-sub-900 px-3 py-1.5 text-[12px] text-sub-300">
             <span><span className="font-mono text-hot">▶</span> runs on the next clock edge</span>
             <span><span className="font-mono text-dp">●</span> true now (combinational)</span>
-            {['pe.v', 'pixel_feeder.v', 'rescale.v'].includes(file) && (
+            {focus_ && (
               <label className="flex items-center gap-1">
-                {file === 'pe.v' ? 'PE' : file === 'pixel_feeder.v' ? 'Feeder of row' : 'Rescaler of column'}
+                {focus_.label}
                 <select value={pe >> 3} onChange={(e) => selectPe(+e.target.value * 8 + (pe & 7))} aria-label="PE row"
-                  className="rounded border border-sub-700 bg-sub-950 px-1 font-mono text-sub-100" disabled={file === 'rescale.v'}>
+                  className="rounded border border-sub-700 bg-sub-950 px-1 font-mono text-sub-100" disabled={!focus_.row}>
                   {Array.from({ length: 8 }, (_, i) => <option key={i} value={i}>{i}</option>)}
                 </select>
-                {file !== 'pixel_feeder.v' && (
+                {focus_.col && (
                   <select value={pe & 7} onChange={(e) => selectPe((pe & ~7) + +e.target.value)} aria-label="PE column"
                     className="rounded border border-sub-700 bg-sub-950 px-1 font-mono text-sub-100">
                     {Array.from({ length: 8 }, (_, j) => <option key={j} value={j}>{j}</option>)}

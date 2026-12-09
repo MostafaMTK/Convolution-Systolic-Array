@@ -1,12 +1,12 @@
 import { Fragment, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { GLOSSARY } from '../explain/glossary'
+import { D } from '../designs/active'
 
 /** A glossary term: dotted underline, definition on hover or focus. */
 export function Term({ id, children }: { id: string; children?: React.ReactNode }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const ref = useRef<HTMLButtonElement>(null)
-  const g = GLOSSARY[id]
+  const g = D.GLOSSARY[id]
   if (!g) return <>{children}</>
   const show = () => { const r = ref.current?.getBoundingClientRect(); if (r) setAt({ x: Math.min(r.left, window.innerWidth - 280), y: r.bottom + 4 }) }
   return (

@@ -4,8 +4,9 @@ import {
 } from '@xyflow/react'
 import { createPortal } from 'react-dom'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BLOCKS, LINKS, ROLE_COLOR, ROLE_NAME, bundleSpan, handshakeState, wireLanes, type Block, type Link, type Side, type WireLane } from '../graph/overview'
+import { ROLE_COLOR, ROLE_NAME, bundleSpan, handshakeState, wireLanes, type Block, type Link, type Side, type WireLane } from '../graph/overview'
 import { declLine, portLines } from '../data/repo'
+import { D } from '../designs/active'
 import { useApp, useSnap } from '../store'
 import { fmtVal } from '../ui/format'
 import { hoverBlock, hoverPorts, hoverWire } from '../explain/hovers'
@@ -71,10 +72,11 @@ const BlockNode = memo(function BlockNode({ data }: NodeProps<Node<BlockData>>) 
 
 /** The 8x8 grid drawn inside the array block: lit where a MAC happens this cycle. */
 function MiniArray() {
-  const { st } = useSnap()
+  const snap = useSnap()
   const cells = []
   for (let n = 0; n < 64; n++) {
-    const mac = st.pe.mac_q[n], res = st.pe.res_valid_q[n], sh = st.pe.shift_q[n]
+    const k = D.miniCell(snap, n)
+    const mac = k === 'mac', res = k === 'res', sh = k === 'shift'
     cells.push(
       <div key={n} className="rounded-[3px]"
         style={{ background: mac ? 'var(--color-hot)' : res ? 'var(--color-out)' : sh ? '#45c4e655' : 'var(--color-sub-800)' }} />,
@@ -92,7 +94,7 @@ function MiniArray() {
 // Wires going back point back. Zoomed in, each wire shows its name (and its value further in).
 // Hover a wire to explain it, click it for its declaration, drag it to move its group.
 
-const ROLE_OF = (id: string) => BLOCKS.find((b) => b.id === id)!.role
+const ROLE_OF = (id: string) => D.BLOCKS.find((b) => b.id === id)!.role
 const HS_COLOR = { move: 'var(--color-out)', wait: 'var(--color-ctl)', idle: 'var(--color-sub-600)' }
 const mix = (c: string, pct: number) => `color-mix(in oklab, ${c} ${pct}%, #141b3a)`
 
@@ -182,7 +184,7 @@ function Signal(p: EdgeProps<Edge<WireData>>) {
   const onUp = () => {
     const d = drag.current
     drag.current = null
-    if (d && !d.moved) useApp.getState().openCode({ file: 'conv_accel.v', wireLine: declLine('conv_accel.v', w.name) })
+    if (d && !d.moved) useApp.getState().openCode({ file: 'conv_accel.v', wireLine: declLine(D, 'conv_accel.v', w.name) })
   }
   const onDouble = () => {
     const r = { ...useApp.getState().routes }
@@ -267,7 +269,7 @@ function WireTip() {
   const tip = useApp((s) => s.tip)
   const snap = useSnap()
   if (!tip) return null
-  const l = LINKS.find((x) => x.id === tip.link)!
+  const l = D.LINKS.find((x) => x.id === tip.link)!
   const w = l.wires.find((x) => x.name === tip.wire)!
   return createPortal(
     <div className="pointer-events-none fixed z-[1000] rounded-md border border-sub-700 bg-sub-900/95 px-2 py-1 font-mono text-[11.5px] shadow-lg"
@@ -283,8 +285,8 @@ function WireTip() {
 /** Opens conv_accel.v at the lines where this block connects the wires of a link. */
 function showPorts(link: Link, end: 'from' | 'to') {
   const blockId = link[end][0]
-  const block = BLOCKS.find((b) => b.id === blockId)!
-  const hit = portLines(blockId, link.wires.map((w) => w.name))
+  const block = D.BLOCKS.find((b) => b.id === blockId)!
+  const hit = portLines(D, blockId, link.wires.map((w) => w.name))
   if (!hit) return
   const isPort = blockId === 'host_in' || blockId === 'host_out'
   const where = isPort ? 'the port list of module conv_accel' : `instance ${block.instance.split(' ')[0]} (${block.module})`
@@ -302,7 +304,7 @@ function showPorts(link: Link, end: 'from' | 'to') {
 function PortConnector({ h, live }: { h: BlockData['handles'][number]; live: boolean }) {
   const linkId = h.id.slice(0, -2)
   const end: 'from' | 'to' = h.id.endsWith('-s') ? 'from' : 'to'
-  const link = LINKS.find((l) => l.id === linkId)!
+  const link = D.LINKS.find((l) => l.id === linkId)!
   const span = bundleSpan(link) + 8
   const role = ROLE_OF(link[end][0])
   const pos: React.CSSProperties =
@@ -365,16 +367,16 @@ export function Overview() {
   const { nodes, edges } = useMemo(() => {
     const handles = new Map<string, BlockData['handles']>()
     const add = (id: string, h: BlockData['handles'][number]) => handles.set(id, [...(handles.get(id) ?? []), h])
-    for (const l of LINKS) {
+    for (const l of D.LINKS) {
       add(l.from[0], { id: `${l.id}-s`, side: l.from[1], at: l.from[2], type: 'source' })
       add(l.to[0], { id: `${l.id}-t`, side: l.to[1], at: l.to[2], type: 'target' })
     }
-    const nodes: Node<BlockData>[] = BLOCKS.map((b) => ({
+    const nodes: Node<BlockData>[] = D.BLOCKS.map((b) => ({
       id: b.id, type: 'block', position: { x: b.x, y: b.y }, width: b.w, height: b.h,
       data: { block: b, handles: handles.get(b.id) ?? [] }, draggable: true, selectable: false,
     }))
     // one edge per signal: the wires of a link share its two handles, side by side
-    const edges: Edge<WireData>[] = LINKS.flatMap((l) => wireLanes(l).map((lane) => ({
+    const edges: Edge<WireData>[] = D.LINKS.flatMap((l) => wireLanes(l).map((lane) => ({
       id: `${l.id}:${lane.wire.name}`, type: 'wire', source: l.from[0], target: l.to[0],
       sourceHandle: `${l.id}-s`, targetHandle: `${l.id}-t`, data: { link: l, lane }, selectable: false, focusable: false,
     })))

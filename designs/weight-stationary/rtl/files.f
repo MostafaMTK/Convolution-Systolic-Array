@@ -1,0 +1,13 @@
+rtl/pe.v
+rtl/pe_array.v
+rtl/pixel_feeder.v
+rtl/psum_feeder.v
+rtl/weight_feeder.v
+rtl/rescale.v
+rtl/output_writer.v
+rtl/output_side.v
+rtl/input_side.v
+rtl/image_ram.v
+rtl/out_ram.v
+rtl/controller.v
+rtl/conv_accel.v

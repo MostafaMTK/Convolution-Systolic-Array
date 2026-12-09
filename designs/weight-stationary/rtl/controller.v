@@ -1,0 +1,304 @@
+`timescale 1ns/1ps
+// =============================================================================
+// controller.v  -  job phases (FSM) + the segment sequencer of the WS array
+// =============================================================================
+//
+// LAYER 1: JOB PHASES (unchanged from the base design)
+//    IDLE --start--> LOAD_KERNEL --> LOAD_IMAGE --> COMPUTE --> FINISH --> DONE
+//   ready = 1 only in IDLE, done = 1 only in DONE.
+//   Entering LOAD_IMAGE also starts loading kernel chunk 0 into the shadow
+//   weights (weight_feeder.v), while the image streams in.
+//
+// LAYER 2: SEGMENTS
+//   A SEGMENT computes two output rows (r, r+1) with one 8x8 kernel chunk:
+//     K <= 8 : one segment per row pair  (chunk 0 = the whole kernel)
+//     K >  8 : four segments per row pair, chunks ci = 0..3
+//              (u0, v0) = (0,0), (0,8), (8,0), (8,8); chunks 0..2 leave their
+//              psums in SRAM, chunk 3 is final (rescale + output).
+//   A segment lasts L cycles (a multiple of 8): psum slot j = 0 .. L-1 enters
+//   the snake at cycle T + j; stream b = j mod 2, output column m = j / 2;
+//   slots with m >= Wout are empty (the last pixels of the rows still pass).
+//       L = 2*(Wout + 7) rounded up to a multiple of 8, at least 24
+//           (at least 88 for K > 8: the next chunk's 64 weights load during
+//            a segment, and a psum must be back in SRAM before it is needed)
+//
+// TIMELINE OF ONE SEGMENT (decision at cycle X, a multiple of 8)
+//   X+1        start pulse to pixel feeder 0 (its local clock tc = 0 at X+2)
+//   X+16       command: swap slot (empty psum with sw = 1, enters at T - 1)
+//   X+17 + j   command for slot j (psum_feeder: enters the snake at T + j,
+//              T = X + 20); K > 8: start loading the next chunk at X+17
+//   The next decision may come L cycles after this one (back to back).
+//
+// SPLIT MODE (K <= 4)
+//   The snake is cut into two halves of 32 PEs (pe_array.v): a segment then
+//   computes FOUR output rows, r and r+1 in the first half, r+2 and r+3 in
+//   the second (2 outputs per cycle). Pixel feeders 4..7 start together with
+//   feeder 0 (conv_accel.v), and the second half gets its own valid bits.
+//
+// A segment starts only if:
+//   * the shadow weights of its chunk are loaded (weight feeder idle), and
+//   * for a final segment: the circular output buffer (1024 pixels) has room
+//     for both rows:  min((r+2)*Wout, Wout^2) <= pixels already sent + 1024.
+// =============================================================================
+module controller (
+    input             clk,
+    input             rst_n,
+
+    // ---- job interface (ports of the top module) ----------------------------
+    input      [6:0]  cfg_image_size,       // N
+    input      [4:0]  cfg_kernel_size,      // K
+    input      [7:0]  cfg_scale,            // M
+    input      [4:0]  cfg_shift,            // s
+    input             start,
+    output reg        ready,
+    output            done,
+
+    // ---- job constants for the other blocks ----------------------------------
+    output            job_accept,
+    output reg [6:0]  n,
+    output reg [4:0]  k,
+    output reg [7:0]  scale,
+    output reg [4:0]  shift,
+    output     [6:0]  wout,                 // N - K + 1
+    output     [6:0]  kernel_words,         // ceil(K*K/4)
+    output     [10:0] image_words,          // ceil(N*N/4)
+    output     [9:0]  total_words,          // ceil(Wout^2/4)
+    output     [1:0]  last_word_bytes,      // Wout^2 mod 4
+
+    // ---- phase flags -------------------------------------------------------------
+    output            load_kernel,
+    output            load_image,
+    output            out_active,           // COMPUTE or FINISH
+
+    // ---- progress from the other blocks ------------------------------------------
+    input             kernel_done,
+    input             image_done,
+    input      [9:0]  words_sent,
+    input             all_sent,
+
+    // ---- weight feeder -------------------------------------------------------
+    output reg        wl_start,
+    output reg [1:0]  wl_ci,
+    input             wl_busy,
+
+    // ---- pixel feeder 0: segment start -----------------------------------------
+    output reg        fd_start,
+    output reg [6:0]  fd_ra,                // r + u0
+    output reg [1:0]  fd_v0w,               // v0 / 4
+
+    // ---- psum feeder: one command per cycle ------------------------------------
+    output reg        cmd_v,
+    output reg        cmd_v2,               // split mode: second half
+    output reg        cmd_b,
+    output reg [5:0]  cmd_m,
+    output reg        cmd_rd,
+    output reg        cmd_f,
+    output reg        cmd_sw,
+
+    // ---- stream of the psum leaving the snake this cycle --------------------
+    output            parity,
+    output            split                 // K <= 4: two half snakes
+);
+
+    // =========================================================================
+    // Layer 1: the job FSM
+    // =========================================================================
+    localparam S_IDLE        = 3'd0,
+               S_LOAD_KERNEL = 3'd1,
+               S_LOAD_IMAGE  = 3'd2,
+               S_COMPUTE     = 3'd3,
+               S_FINISH      = 3'd4,
+               S_DONE        = 3'd5;
+
+    reg  [2:0] state, next_state;
+    wire       seq_done;
+
+    assign job_accept  = (state == S_IDLE) && ready && start;
+    assign load_kernel = (state == S_LOAD_KERNEL);
+    assign load_image  = (state == S_LOAD_IMAGE);
+    assign out_active  = (state == S_COMPUTE) || (state == S_FINISH);
+    assign done        = (state == S_DONE);
+
+    always @* begin
+        next_state = state;
+        case (state)
+            S_IDLE:        if (job_accept)  next_state = S_LOAD_KERNEL;
+            S_LOAD_KERNEL: if (kernel_done) next_state = S_LOAD_IMAGE;
+            S_LOAD_IMAGE:  if (image_done)  next_state = S_COMPUTE;
+            S_COMPUTE:     if (seq_done)    next_state = S_FINISH;
+            S_FINISH:      if (all_sent)    next_state = S_DONE;
+            S_DONE:                         next_state = S_IDLE;
+            default:                        next_state = S_IDLE;
+        endcase
+    end
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            state <= S_IDLE;
+            ready <= 1'b0;
+        end else begin
+            state <= next_state;
+            ready <= (next_state == S_IDLE);
+        end
+    end
+
+    always @(posedge clk) begin
+        if (job_accept) begin
+            n     <= cfg_image_size;
+            k     <= cfg_kernel_size;
+            scale <= cfg_scale;
+            shift <= cfg_shift;
+        end
+    end
+
+    // ---- numbers that follow from the configuration --------------------------
+    wire [8:0]  k_sq       = k * k;
+    wire [12:0] n_sq       = n * n;
+    wire [11:0] out_pixels = wout * wout;
+
+    assign wout            = n - {2'b00, k} + 7'd1;
+    assign kernel_words    = (k_sq + 9'd3) >> 2;
+    assign image_words     = (n_sq + 13'd3) >> 2;
+    assign total_words     = (out_pixels + 12'd3) >> 2;
+    assign last_word_bytes = out_pixels[1:0];
+
+    wire       big     = (k > 5'd8);                       // four kernel chunks
+    assign     split   = (k <= 5'd4);                      // two half snakes
+    wire [6:0] r_step  = split ? 7'd4 : 7'd2;              // output rows per segment
+    wire [7:0] l_raw   = ({1'b0, wout} + 8'd7 + 8'd3) & 8'hFC;  // (Wout+7) rounded up to 4
+    wire [7:0] l_round = {l_raw[6:0], 1'b0};                // 2*(...): multiple of 8
+    wire [7:0] seg_len = (big && l_round < 8'd88)  ? 8'd88 :
+                         (!big && l_round < 8'd24) ? 8'd24 : l_round;
+
+    // =========================================================================
+    // Layer 2: the segment sequencer
+    // =========================================================================
+    reg  [2:0] phase;                       // free-running cycle count mod 8
+    assign parity = phase[0];
+
+    // next segment to decide
+    reg  [6:0] nx_r;                        // first output row of the pair
+    reg  [1:0] nx_ci;                       // chunk
+    wire       seg_left = (nx_r < wout);
+    wire       nx_final = !big || (nx_ci == 2'd3);
+
+    // the decided segment waiting to start, and the current one
+    reg        pending;
+    reg  [4:0] pend_cnt;
+    reg  [6:0] pd_r, cur_r;
+    reg  [1:0] pd_ci, cur_ci;
+    reg        cur_valid;
+    reg  [7:0] j;                           // slot of the current segment
+
+    // ---- room for the final rows in the circular output buffer -------------
+    wire [12:0] pair_end = ({6'd0, nx_r} + {6'd0, r_step}) * {6'd0, wout};
+    wire [12:0] band_end = (pair_end > {1'b0, out_pixels}) ? {1'b0, out_pixels} : pair_end;
+    wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
+    wire        room_ok  = (band_end <= room_end);
+
+    wire cur_open = cur_valid && (j < seg_len - 8'd17);    // too early for the next one
+
+    // Split mode: the swap enters the second half at position 32 directly,
+    // while the weight tokens come from position 0, 32 hops further back.
+    // So the last token must have left the weight feeder >= 40 cycles
+    // before the decision (it then reaches position s by X - 40 + s, before
+    // the swap at X + 19 + s - 32).
+    reg  [5:0] wl_quiet;                    // cycles since the weight feeder went idle
+    wire       wl_ok = !wl_busy && !wl_start && (!split || wl_quiet >= 6'd40);
+    wire decide   = (state == S_COMPUTE) && !pending && !cur_open && (phase == 3'd0) &&
+                    seg_left && wl_ok && (!nx_final || room_ok);
+
+    assign seq_done = !seg_left && !pending && (!cur_valid || j >= seg_len);
+
+    // ---- the command of this cycle -------------------------------------------
+    wire       switch = pending && (pend_cnt == 5'd0);
+    wire [6:0] s_r    = switch ? pd_r  : cur_r;
+    wire [1:0] s_ci   = switch ? pd_ci : cur_ci;
+    wire [7:0] s_j    = switch ? 8'd0  : j;
+    wire       s_on   = switch || (cur_valid && j < seg_len);
+    wire       s_b    = s_j[0];
+    wire [6:0] s_m    = s_j[7:1];
+    wire       s_v    = s_on && (s_m < wout) && (!s_b || (s_r + 7'd1 < wout));
+    wire       s_v2   = s_on && split && (s_m < wout) && (s_r + 7'd2 + {6'd0, s_b} < wout);
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            phase    <= 3'd0;
+            pending  <= 1'b0;
+            cur_valid <= 1'b0;
+            fd_start <= 1'b0;
+            wl_start <= 1'b0;
+            cmd_v  <= 1'b0;  cmd_v2 <= 1'b0;  cmd_rd <= 1'b0;  cmd_f <= 1'b0;  cmd_sw <= 1'b0;
+        end else begin
+            phase <= phase + 3'd1;
+
+            // commands
+            cmd_v  <= s_v;
+            cmd_v2 <= s_v2;
+            cmd_rd <= s_v && big && (s_ci != 2'd0);
+            cmd_f  <= !big || (s_ci == 2'd3);
+            cmd_sw <= pending && (pend_cnt == 5'd1);
+
+            fd_start <= decide;
+            wl_start <= (state == S_LOAD_KERNEL && kernel_done) || (switch && big);
+
+            if (job_accept) begin
+                pending   <= 1'b0;
+                cur_valid <= 1'b0;
+            end else begin
+                if (decide)
+                    pending <= 1'b1;
+                else if (switch) begin
+                    pending   <= 1'b0;
+                    cur_valid <= 1'b1;
+                end
+            end
+        end
+    end
+
+    always @(posedge clk) begin
+        if (wl_busy || wl_start)
+            wl_quiet <= 6'd0;
+        else if (wl_quiet != 6'd63)
+            wl_quiet <= wl_quiet + 6'd1;
+
+        cmd_b <= s_b;
+        cmd_m <= s_m[5:0];
+
+        if (job_accept) begin
+            nx_r  <= 7'd0;
+            nx_ci <= 2'd0;
+            j     <= 8'd0;
+        end else begin
+            if (decide) begin
+                pend_cnt <= 5'd16;
+                pd_r     <= nx_r;
+                pd_ci    <= nx_ci;
+                fd_ra    <= nx_r + (big && nx_ci[1] ? 7'd8 : 7'd0);
+                fd_v0w   <= {big && nx_ci[0], 1'b0};
+                // advance to the following segment
+                if (big && nx_ci != 2'd3) begin
+                    nx_ci <= nx_ci + 2'd1;
+                end else begin
+                    nx_ci <= 2'd0;
+                    nx_r  <= nx_r + r_step;
+                end
+            end else if (pending && pend_cnt != 5'd0) begin
+                pend_cnt <= pend_cnt - 5'd1;
+            end
+
+            if (switch) begin
+                cur_r  <= pd_r;
+                cur_ci <= pd_ci;
+                j      <= 8'd1;
+                wl_ci  <= pd_ci + 2'd1;             // load the next chunk now
+            end else if (j != 8'd255) begin
+                j <= j + 8'd1;
+            end
+        end
+
+        if (state == S_LOAD_KERNEL)
+            wl_ci <= 2'd0;                          // chunk 0 is loaded first
+    end
+
+endmodule

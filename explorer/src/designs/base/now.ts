@@ -1,13 +1,13 @@
 // =============================================================================
 // now.ts - "what is happening in this cycle", in plain words, from live values
 // =============================================================================
-import type { Engine, Snapshot } from '../sim/engine'
-import type { Job } from '../sim/jobs'
-import { S_COMPUTE, S_DONE, S_FINISH, S_IDLE, S_LOAD_IMAGE, S_LOAD_KERNEL } from '../sim/state'
-import { unCmdTag, unPosTag } from '../sim/tags'
-import { num } from '../ui/format'
-
-export interface Activity { block: string; role: 'ctl' | 'mem' | 'dp' | 'out' | 'io'; text: string }
+import type { Engine } from '../../sim/engine'
+import type { Snap as Snapshot } from './state'
+import type { Job } from '../../sim/jobs'
+import { S_COMPUTE, S_DONE, S_FINISH, S_IDLE, S_LOAD_IMAGE, S_LOAD_KERNEL } from './state'
+import { unCmdTag, unPosTag } from './tags'
+import { num } from '../../ui/format'
+import type { Activity, Progress } from '../types'
 
 /** One paragraph about the phase the job is in. */
 export function phaseStory(s: Snapshot, job: Job): { title: string; body: string } {
@@ -83,7 +83,6 @@ export function activities(s: Snapshot): Activity[] {
   return a
 }
 
-export interface Progress { tilesDone: number; tiles: number; sent: number; total: number; util: number; computeCycles: number }
 
 /** Job progress and how busy the PEs have been since the job started computing. */
 export function progress(s: Snapshot, e: Engine): Progress {

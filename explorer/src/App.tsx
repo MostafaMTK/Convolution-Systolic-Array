@@ -1,14 +1,14 @@
 import { ReactFlowProvider } from '@xyflow/react'
-import { BLOCKS, ROLE_COLOR, ROLE_NAME } from './graph/overview'
+import { ROLE_COLOR, ROLE_NAME } from './graph/overview'
+import { D, DESIGNS, switchDesign } from './designs/active'
 import { useApp, useSnap } from './store'
 import { JobDialog } from './ui/JobDialog'
 import { Transport } from './ui/Transport'
-import { ArrayView } from './views/ArrayView'
 import { CodePanel } from './views/CodePanel'
 import { Overview } from './views/Overview'
 import { Waveform } from './views/Waveform'
 import { Explainer } from './views/Explainer'
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 
 function TopBar() {
   const { test, engine, view, waveOpen, explainOpen, follow, setView, set, setFollow } = useApp()
@@ -28,12 +28,13 @@ function TopBar() {
         </svg>
         <div>
           <h1 className="text-[15px] font-semibold leading-tight text-sub-100">conv_accel, explained</h1>
-          <p className="text-[12px] leading-tight text-sub-400">An 8 × 8 systolic convolution accelerator on sky130, running its real RTL cycle by cycle</p>
+          <p className="max-w-[52ch] text-[12px] leading-tight text-sub-400">{D.tagline}</p>
         </div>
       </div>
+      <DesignPicker />
       <nav className="flex gap-1 rounded-lg border border-sub-800 p-0.5">
         {tab('overview', 'Block diagram')}
-        {tab('array', 'Systolic array')}
+        {tab('array', D.arrayTab)}
       </nav>
       <div className="ml-auto flex items-center gap-3">
         <button onClick={() => set({ jobOpen: true })}
@@ -63,13 +64,26 @@ function TopBar() {
   )
 }
 
+/** Which RTL version is simulated. Switching reloads the page on the other design. */
+function DesignPicker() {
+  return (
+    <label className="flex items-center gap-2 text-[12.5px] text-sub-400" title={D.about}>
+      Design
+      <select value={D.id} onChange={(e) => switchDesign(e.target.value)} aria-label="RTL design"
+        className="rounded-md border border-sub-700 bg-sub-900 px-2 py-1.5 text-[13px] font-medium text-sub-100 hover:border-sub-400">
+        {DESIGNS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+      </select>
+    </label>
+  )
+}
+
 /** About the selected block, over the diagram. */
 function Inspector() {
   const selected = useApp((s) => s.selected)
   const { select, openCode, setView } = useApp.getState()
   const snap = useSnap()
   const explainOpen = useApp((s) => s.explainOpen)
-  const b = BLOCKS.find((x) => x.id === selected)
+  const b = D.BLOCKS.find((x) => x.id === selected)
   if (!b && explainOpen) return null
   if (!b) return (
     <div className="pointer-events-none absolute right-4 top-4 max-w-[340px] rounded-lg border border-sub-800 bg-sub-950/85 px-4 py-3 text-[12.5px] leading-relaxed text-sub-300 backdrop-blur">
@@ -120,7 +134,7 @@ export function App() {
         <main className="relative min-w-0 flex-1">
           {view === 'overview' ? (
             <ReactFlowProvider><Overview /><Inspector /></ReactFlowProvider>
-          ) : <ArrayView />}
+          ) : <Suspense fallback={null}><D.ArrayView /></Suspense>}
         </main>
         <CodePanel />
       </div>

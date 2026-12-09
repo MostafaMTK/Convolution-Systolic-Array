@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { PRESETS, PRESET_NOTES } from '../data/repo'
+import { PRESETS } from '../data/repo'
+import { D } from '../designs/active'
 import { checkJob, makeJob, type DataKind, type Test } from '../sim/jobs'
 import { useApp } from '../store'
 
@@ -51,7 +52,7 @@ export function JobDialog() {
                 <span className="font-mono text-[13px] font-medium text-sub-100">{t.name}</span>
                 <span className="font-mono text-[11.5px] text-sub-400">{t.jobs.map((j) => `N${j.N} K${j.K}`).join(', ')}</span>
               </div>
-              <div className="mt-1 text-[12.5px] text-sub-300">{PRESET_NOTES[t.name] ?? ''}</div>
+              <div className="mt-1 text-[12.5px] text-sub-300">{D.PRESET_NOTES[t.name] ?? ''}</div>
             </button>
           ))}
         </div>
