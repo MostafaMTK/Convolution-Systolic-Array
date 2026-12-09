@@ -192,6 +192,11 @@ export const LINKS: Link[] = [
     live: (s) => !!s.sig.wt_rd_en,
   },
   {
+    id: 'wt_busy', kind: 'control', from: ['weight_feeder', 'top', 0.9], to: ['output_side', 'bottom', 0.25], label: 'port in use',
+    wires: [w('wt_rd_en', 1, (s) => s.sig.wt_rd_en), w('wt_rd_bank', 1, (s) => s.sig.wt_rd_bank)],
+    live: (s) => !!s.sig.wt_rd_en,
+  },
+  {
     id: 'tok', kind: 'bus', from: ['weight_feeder', 'bottom', 0.5], to: ['pe_array', 'top', 0.5], label: 'tokens',
     wires: [
       w('tok_w', 8, (s) => s.sig.tok_w), w('tok_shift', 1, (s) => s.sig.tok_shift), w('tok_mac', 1, (s) => s.sig.tok_mac),
@@ -212,6 +217,7 @@ export const LINKS: Link[] = [
   {
     id: 'tile', kind: 'control', from: ['controller', 'bottom', 0.97], to: ['output_writer', 'right', 0.3], label: 'tile position',
     wires: [
+      w('job_accept', 1, (s) => s.sig.job_accept),
       w('tile_r0', 7, (s) => s.sig.tile_r0), w('tile_c0', 7, (s) => s.sig.tile_c0),
       w('tile_last_in_band', 1, (s) => s.sig.tile_last_in_band), w('tile_last_band', 1, (s) => s.sig.tile_last_band),
       w('wout', 7, (s) => s.sig.wout), w('total_words', 10, (s) => s.sig.total_words),
@@ -255,7 +261,8 @@ export const LINKS: Link[] = [
     id: 'os_ctl', kind: 'control', from: ['output_side', 'top', 0.5], to: ['controller', 'right', 0.5], label: 'progress',
     wires: [
       w('words_sent', 10, (s) => s.sig.words_sent), w('all_sent', 1, (s) => s.sig.all_sent),
-      w('out_active', 1, (s) => s.sig.out_active, -1), w('last_word_bytes', 2, (s) => s.sig.last_word_bytes, -1),
+      w('out_active', 1, (s) => s.sig.out_active, -1), w('job_accept', 1, (s) => s.sig.job_accept, -1),
+      w('total_words', 10, (s) => s.sig.total_words, -1), w('last_word_bytes', 2, (s) => s.sig.last_word_bytes, -1),
     ],
     live: (s) => !!s.sig.os_transfer,
   },

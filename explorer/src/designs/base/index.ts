@@ -3,6 +3,8 @@ import { RTL_BY_DESIGN } from '../../data/repo'
 import { lazy } from 'react'
 import type { DesignDef } from '../types'
 import { BLOCKS, LINKS } from './blocks'
+import { WIRING } from './wiring'
+import { LOGIC_DESIGN } from './logic'
 import { GLOSSARY } from './glossary'
 import { hoverPe } from './hovers'
 import { comb, newSig, tick } from './model'
@@ -53,6 +55,8 @@ export const base: DesignDef<State, Sig> = {
   ArrayView: lazy(() => import('./ArrayView').then((m) => ({ default: m.ArrayView }))),
   arrayTab: 'Systolic array',
   GLOSSARY, meaning, phaseStory, activities, progress, question, TOUR, hoverPe,
+  WIRING, LOGIC: LOGIC_DESIGN,
+  MEMORY: { View: lazy(() => import('../../views/MemoryView').then((m) => ({ default: m.MemoryView }))) },
   PRESET_NOTES: {
     p1: 'Smallest job: a 16×16 image, a 3×3 kernel, small pixel values. Start here.',
     p2: '20×20 image, 4×4 kernel. N is not a multiple of 4, so rows are realigned on input.',

@@ -16,6 +16,9 @@ import type { Block, Link } from '../graph/overview'
 import type { Hover } from '../explain/types'
 import type { Probe } from '../explain/probes'
 import type { View } from '../store'
+import type { WiringLayout } from '../graph/wiring'
+import type { LogicDesign } from '../logic/bind'
+import type { MemoryDesign } from '../memory/types'
 
 /** Top-level input ports for one cycle (the same pins on every design). */
 export interface Inputs {
@@ -108,6 +111,14 @@ export interface DesignDef<S = any, G extends PortSig = any> {
   TOUR: TourStep[]
   hoverPe: (n: number) => Hover
   PRESET_NOTES: Record<string, string>
+
+  // ---- optional views (the shell hides them for a design without them)
+  /** the detailed-wiring layout of the block diagram */
+  WIRING?: WiringLayout
+  /** the logic views drawn from the RTL (layouts in src/logic/gen/<id>/) */
+  LOGIC?: LogicDesign
+  /** the memory view */
+  MEMORY?: MemoryDesign
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 

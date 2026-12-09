@@ -20,6 +20,7 @@ function Btn(p: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string 
 
 export function Transport() {
   const { engine, cycle, playing, speed } = useApp()
+  const full = useApp((s) => s.mode === 'full')
   const { setCycle, step, setPlaying, setSpeed } = useApp.getState()
   const jumpRef = useRef(0)
   const kinds = () => JUMPS[jumpRef.current].kinds
@@ -53,7 +54,7 @@ export function Transport() {
   // keyboard: space play, arrows step, shift+arrows jump
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input,select,textarea')) return
+      if ((e.target as HTMLElement).closest?.('input,select,textarea')) return
       if (e.key === ' ') { e.preventDefault(); setPlaying(!useApp.getState().playing) }
       else if (e.key === 'ArrowRight') { e.preventDefault(); e.shiftKey ? jump(1) : step(1) }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); e.shiftKey ? jump(-1) : step(-1) }
@@ -77,13 +78,15 @@ export function Transport() {
         <Btn label="Next event (Shift + →)" onClick={() => jump(1)}>⏩</Btn>
         <Btn label="Last cycle" onClick={() => setCycle(engine.cycles - 1)}>⏭</Btn>
 
-        <label className="ml-2 flex items-center gap-1.5 text-[12.5px] text-sub-400">
-          Jump to
-          <select defaultValue={0} onChange={(e) => (jumpRef.current = +e.target.value)}
-            className="rounded-md border border-sub-700 bg-sub-950 px-1.5 py-1 text-[12.5px] text-sub-100">
-            {JUMPS.map((j, i) => <option key={j.label} value={i}>{j.label}</option>)}
-          </select>
-        </label>
+        {full && (
+          <label className="ml-2 flex items-center gap-1.5 text-[12.5px] text-sub-400">
+            Jump to
+            <select defaultValue={0} onChange={(e) => (jumpRef.current = +e.target.value)}
+              className="rounded-md border border-sub-700 bg-sub-950 px-1.5 py-1 text-[12.5px] text-sub-100">
+              {JUMPS.map((j, i) => <option key={j.label} value={i}>{j.label}</option>)}
+            </select>
+          </label>
+        )}
         <label className="flex items-center gap-1.5 text-[12.5px] text-sub-400">
           Speed
           <select value={speed} onChange={(e) => setSpeed(+e.target.value)}

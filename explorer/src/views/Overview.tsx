@@ -2,14 +2,15 @@ import {
   BaseEdge, Background, BackgroundVariant, Controls, Handle, MiniMap, Position, ReactFlow,
   getSmoothStepPath, useOnViewportChange, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps,
 } from '@xyflow/react'
-import { createPortal } from 'react-dom'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ROLE_COLOR, ROLE_NAME, bundleSpan, handshakeState, wireLanes, type Block, type Link, type Side, type WireLane } from '../graph/overview'
-import { declLine, portLines } from '../data/repo'
+import { memo, useEffect, useMemo, useRef } from 'react'
+import { ROLE_COLOR, ROLE_NAME, cableWidth, handshakeState, stripOrder, type Block, type Link, type Side } from '../graph/overview'
+import { declLine } from '../data/repo'
 import { D } from '../designs/active'
+import { CableTip, isOn, showPorts } from './CableTip'
+import { WiringToggle } from './Wiring'
 import { useApp, useSnap } from '../store'
-import { fmtVal } from '../ui/format'
-import { hoverBlock, hoverPorts, hoverWire } from '../explain/hovers'
+import { hoverBlock, hoverLink, hoverPorts, hoverWire } from '../explain/hovers'
+import { hasLogic } from '../logic/active'
 
 const POS: Record<Side, Position> = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left }
 
@@ -51,6 +52,10 @@ const BlockNode = memo(function BlockNode({ data }: NodeProps<Node<BlockData>>) 
               <button title={`Show ${block.file}`} className="nodrag rounded-md border border-sub-700 px-1.5 py-0.5 font-mono text-[11px] text-sub-300 hover:border-sub-400 hover:text-sub-100"
                 onClick={(e) => { e.stopPropagation(); openCode({ file: block.file! }) }}>{'</>'}</button>
             )}
+            {hasLogic(block.id) && (
+              <button title="See the logic inside this block" className="nodrag rounded-md border border-sub-700 px-1.5 py-0.5 text-[11px] text-sub-300 hover:border-sub-400 hover:text-sub-100"
+                onClick={(e) => { e.stopPropagation(); useApp.getState().openLogic(block.id) }}>Logic</button>
+            )}
             {block.drill && (
               <button title="Open the array view" className="nodrag rounded-md border px-1.5 py-0.5 text-[11px] font-medium hover:brightness-125"
                 style={{ borderColor: color, color }}
@@ -85,216 +90,131 @@ function MiniArray() {
   return <div className="pointer-events-none absolute inset-x-6 bottom-9 top-[68px] grid grid-cols-8 grid-rows-8 gap-[3px]">{cells}</div>
 }
 
-// ---------------------------------------------------------------------------- wires
-// Every signal of conv_accel.v is its own wire. The wires of one group (the same two blocks)
-// run side by side; their look says what they carry:
-//   data      a hollow pipe, thicker for more bits; light flows through it when data moves
-//   number    a slim lane (addresses, banks, masks, counts)
-//   control   a thin line per bit, dashed when 0, bright when 1
-// Wires going back point back. Zoomed in, each wire shows its name (and its value further in).
-// Hover a wire to explain it, click it for its declaration, drag it to move its group.
+// ---------------------------------------------------------------------------- cables
+// One cable per connection, coloured by the block that drives it, a little thicker for more
+// bits, with an arrowhead where it arrives and light flowing along it while data moves.
+// In its middle a signal strip holds one dot per signal (forward ones, then a divider, then the
+// ones going back); a dot is lit while its signal is 1 (or non-zero). Hover a dot for that
+// signal, the cable for a compact list; click a dot for its declaration; drag the cable to move it.
 
 const ROLE_OF = (id: string) => D.BLOCKS.find((b) => b.id === id)!.role
 const HS_COLOR = { move: 'var(--color-out)', wait: 'var(--color-ctl)', idle: 'var(--color-sub-600)' }
 const mix = (c: string, pct: number) => `color-mix(in oklab, ${c} ${pct}%, #141b3a)`
 
-/** Unit vector pointing out of a block side. */
-const OUT: Record<Position, [number, number]> = {
-  [Position.Right]: [1, 0], [Position.Left]: [-1, 0], [Position.Bottom]: [0, 1], [Position.Top]: [0, -1],
-}
 
-/**
- * Endpoints of a wire `o` px beside its group's centre line. The shift is always to the same
- * side of the direction of travel (the travel direction turned by 90°), so the wires of a group
- * stay parallel and nested around the corners of the route.
- */
-function laneEnds(p: { sourceX: number; sourceY: number; targetX: number; targetY: number; sourcePosition: Position; targetPosition: Position }, o: number) {
-  const [sx, sy] = OUT[p.sourcePosition]
-  const [tx0, ty0] = OUT[p.targetPosition]
-  const [tx, ty] = [-tx0, -ty0]
-  return { ...p, sourceX: p.sourceX - sy * o, sourceY: p.sourceY + sx * o, targetX: p.targetX - ty * o, targetY: p.targetY + tx * o }
-}
+type CableData = { link: Link }
 
-/** The path of one wire, honouring the group's route if the user moved it. */
-function wirePath(p: Parameters<typeof laneEnds>[0], o: number, route?: { dx: number; dy: number }) {
-  const e = laneEnds(p, o)
-  return getSmoothStepPath({
-    ...e, borderRadius: 12, offset: 26,
-    centerX: (e.sourceX + e.targetX) / 2 + (route?.dx ?? 0), centerY: (e.sourceY + e.targetY) / 2 + (route?.dy ?? 0),
-  })
-}
-
-type WireData = { link: Link; lane: WireLane }
-
-/**
- * One signal of conv_accel.v, drawn as its own wire. Hover it for its explanation, click it for
- * its declaration, drag it to move its whole group (double-click puts the group back).
- */
-const SignalEdge = memo(function SignalEdge(p: EdgeProps<Edge<WireData>>) {
-  return p.data?.lane ? <Signal {...p} /> : null
+const CableEdge = memo(function CableEdge(p: EdgeProps<Edge<CableData>>) {
+  return p.data?.link ? <Cable {...p} /> : null
 })
 
-function Signal(p: EdgeProps<Edge<WireData>>) {
-  const { link, lane } = p.data!
-  const w = lane.wire
+function Cable(p: EdgeProps<Edge<CableData>>) {
+  const link = p.data!.link
   const snap = useSnap()
   const zoom = useApp((s) => s.zoomLevel)
-  const key = `wire:${link.id}:${w.name}`
-  const hovered = useApp((s) => s.selected === key)
+  const full = useApp((s) => s.mode === 'full')
+  const hovered = useApp((s) => s.selected === `link:${link.id}`)
   const route = useApp((s) => s.routes[link.id])
   const rf = useReactFlow()
-  const [path] = wirePath(p, lane.offset, route)
-  const v = w.get(snap)
-  const live = lane.kind === 'ctl' ? (typeof v === 'number' ? v !== 0 : Array.from(v).some(Boolean)) : link.live(snap)
-  const back = w.dir === -1
-  const role = ROLE_OF(back ? link.to[0] : link.from[0])
+  const [path, lx, ly] = getSmoothStepPath({
+    ...p, borderRadius: 14, offset: 26,
+    centerX: (p.sourceX + p.targetX) / 2 + (route?.dx ?? 0), centerY: (p.sourceY + p.targetY) / 2 + (route?.dy ?? 0),
+  })
+  const live = link.live(snap)
+  const role = ROLE_OF(link.from[0])
+  const control = link.kind === 'control'
+  const W = cableWidth(link) + (hovered ? 1.2 : 0)
+  const color = hovered ? 'var(--color-ctl)' : mix(ROLE_COLOR[role], live ? 88 : control ? 38 : 55)
 
-  // the wire's name, placed along it (staggered between the wires of a group), when there is room
-  const vis = useRef<SVGPathElement>(null)
-  const [label, setLabel] = useState<{ x: number; y: number } | null>(null)
-  const text = zoom >= 2 ? `${w.name} = ${fmtVal(v, w.width)}` : w.name
-  useLayoutEffect(() => {
-    const el = vis.current
-    if (!el || zoom < 1) return setLabel(null)
-    const L = el.getTotalLength()
-    const room = (0.7 * L) / lane.n
-    if (room < Math.min(text.length, 14) * 5.4 + 6 && !hovered) return setLabel(null)
-    const pt = el.getPointAtLength(L * (0.15 + (0.7 * (lane.k + 0.5)) / lane.n))
-    setLabel({ x: pt.x, y: pt.y })
-  }, [path, zoom, lane.k, lane.n, text.length, hovered])
-
-  // drag: move the group's middle segment; a press without movement is a click
+  // drag the cable to move its route; a press without movement does nothing; double-click resets
   const drag = useRef<{ x: number; y: number; dx: number; dy: number; moved: boolean } | null>(null)
   const onDown = (e: React.PointerEvent) => {
     e.stopPropagation()
-    try { (e.target as Element).setPointerCapture(e.pointerId) } catch { /* not a real pointer: drag still works while over the wire */ }
+    try { (e.target as Element).setPointerCapture(e.pointerId) } catch { /* drag still works while over the cable */ }
     const r = useApp.getState().routes[link.id] ?? { dx: 0, dy: 0 }
     drag.current = { x: e.clientX, y: e.clientY, dx: r.dx, dy: r.dy, moved: false }
   }
   const onMove = (e: React.PointerEvent) => {
-    useApp.getState().set({ tip: { link: link.id, wire: w.name, x: e.clientX, y: e.clientY } })
     const d = drag.current
-    if (!d) return
+    if (!d) return useApp.getState().set({ tip: { link: link.id, wire: null, x: e.clientX, y: e.clientY } })
     const z = rf.getZoom()
     const mx = (e.clientX - d.x) / z, my = (e.clientY - d.y) / z
     if (!d.moved && Math.abs(mx) + Math.abs(my) < 3) return
     d.moved = true
-    useApp.getState().set({ routes: { ...useApp.getState().routes, [link.id]: { dx: d.dx + mx, dy: d.dy + my } } })
+    useApp.getState().set({ tip: null, routes: { ...useApp.getState().routes, [link.id]: { dx: d.dx + mx, dy: d.dy + my } } })
   }
-  const onUp = () => {
-    const d = drag.current
-    drag.current = null
-    if (d && !d.moved) useApp.getState().openCode({ file: 'conv_accel.v', wireLine: declLine(D, 'conv_accel.v', w.name) })
-  }
+  const onUp = () => { drag.current = null }
   const onDouble = () => {
     const r = { ...useApp.getState().routes }
     delete r[link.id]
     useApp.getState().set({ routes: r })
   }
-  // the hovered wire is raised above the blocks and the other wires
+  // the hovered cable is raised above the blocks and the other cables
   const enter = () => {
     rf.updateEdge(p.id, { zIndex: 1000 })
-    useApp.getState().select(key); useApp.getState().setHover(hoverWire(link, w.name))
+    useApp.getState().select(`link:${link.id}`)
+    if (full) useApp.getState().setHover(hoverLink(link.id))
   }
   const leave = () => {
     rf.updateEdge(p.id, { zIndex: 0 })
     useApp.getState().select(null); useApp.getState().setHover(null); useApp.getState().set({ tip: null })
   }
 
-  const W = lane.width + (hovered ? 1.6 : 0)
-  const marker = (kind: 'pipe' | 'line') =>
-    kind === 'pipe' ? `url(#pipe-${hovered ? 'hover' : live ? `${role}-live` : role})` : `url(#line-${hovered ? 'hover' : live ? 'live' : 'idle'})`
-  const arrow = (m: string) => (back ? { markerStart: m } : { markerEnd: m })
-  let body: React.ReactNode
-  if (lane.kind === 'data') {
-    body = (
-      <>
-        <path ref={vis} d={path} fill="none" {...arrow(marker('pipe'))}
-          style={{ stroke: mix(hovered ? 'var(--color-ctl)' : ROLE_COLOR[role], hovered ? 92 : live ? 85 : 42), strokeWidth: W }} />
-        <path d={path} fill="none" style={{ stroke: 'var(--color-sub-900)', strokeWidth: W - 3.2 }} />
-        {live && <path d={path} fill="none" className="wire-live" style={{ stroke: '#d7f6ff', strokeWidth: Math.max(1.6, (W - 3.2) * 0.45), strokeLinecap: 'round' }} />}
-      </>
-    )
-  } else {
-    const color = hovered ? 'var(--color-ctl)' : live ? 'var(--color-dp)' : lane.kind === 'num' ? 'var(--color-sub-400)' : 'var(--color-sub-600)'
-    body = lane.kind === 'num' ? (
-      <>
-        <path ref={vis} d={path} fill="none" style={{ stroke: color, strokeWidth: W, opacity: live || hovered ? 0.95 : 0.6 }} />
-        <path d={path} fill="none" {...arrow(marker('line'))} style={{ stroke: 'var(--color-sub-900)', strokeWidth: Math.max(1, W - 2.2) }} />
-      </>
-    ) : (
-      <path ref={vis} d={path} fill="none" {...arrow(marker('line'))}
-        style={{ stroke: color, strokeWidth: hovered ? 2.6 : live ? 1.9 : 1.4, strokeDasharray: live || hovered ? undefined : '3 4' }} />
-    )
-  }
-
-  const labelColor = hovered ? 'var(--color-ctl)' : live ? 'var(--color-dp)' : 'var(--color-sub-400)'
   return (
     <g>
-      <g pointerEvents="none">{body}</g>
-      {/* the hit area: a wider invisible stroke along the wire */}
-      <path d={path} fill="none" stroke="transparent" strokeWidth={Math.max(8, lane.width + 5)} className="nopan cursor-grab"
-        pointerEvents="stroke" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onDoubleClick={onDouble}
+      <g pointerEvents="none">
+        <path d={path} fill="none" markerEnd={`url(#cable-${hovered ? 'hover' : live ? 'live' : role})`}
+          style={{ stroke: color, strokeWidth: W, strokeLinecap: 'round', strokeDasharray: control && !live && !hovered ? '5 5' : undefined }} />
+        {live && <path d={path} fill="none" className="wire-live" style={{ stroke: '#d7f6ff', strokeWidth: Math.max(1.2, W * 0.45), strokeLinecap: 'round' }} />}
+      </g>
+      <path d={path} fill="none" stroke="transparent" strokeWidth={Math.max(14, W + 10)} className="nopan cursor-grab" pointerEvents="stroke"
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onDoubleClick={onDouble}
         onPointerEnter={enter} onPointerLeave={leave} />
-      {label && (
-        <text x={label.x} y={label.y - lane.width / 2 - 2.5} textAnchor="middle" pointerEvents="none"
-          className="select-none font-mono text-[9px]" fill={labelColor}
-          style={{ paintOrder: 'stroke', stroke: 'var(--color-sub-950)', strokeWidth: 3 }}>{text}</text>
-      )}
-      {lane.k === 0 && <GroupParts p={p} link={link} snap={snap} />}
+      <SignalStrip link={link} x={lx} y={ly} snap={snap} showName={zoom >= 1} full={full} />
     </g>
   )
 }
 
-/** Drawn once per group: its two connectors and, for a handshake, the ⇄ badge. */
-function GroupParts({ p, link, snap }: { p: EdgeProps<Edge<WireData>>; link: Link; snap: ReturnType<typeof useSnap> }) {
-  const span = bundleSpan(link)
+/** The pill in the middle of a cable: one dot per signal, lit while the signal is active. */
+function SignalStrip({ link, x, y, snap, showName, full }: { link: Link; x: number; y: number; snap: ReturnType<typeof useSnap>; showName: boolean; full: boolean }) {
+  const wires = stripOrder(link)
+  const nFwd = wires.filter((w) => w.dir !== -1).length
   const hs = link.kind === 'handshake' ? handshakeState(link, snap) : null
-  const live = link.live(snap)
-  const [ox, oy] = OUT[p.sourcePosition]
+  const STEP = 9, R = 3
+  const lead = hs ? 16 : 0
+  const divider = nFwd < wires.length ? 7 : 0
+  const w = lead + wires.length * STEP + divider + 8
+  const x0 = x - w / 2
+  const cx = (k: number) => x0 + lead + 4 + STEP / 2 + k * STEP + (k >= nFwd ? divider : 0)
+  const set = useApp.getState().set
   return (
-    <>
-      {hs && (
-        <g transform={`translate(${p.sourceX + ox * 22 - oy * (span / 2 + 12)},${p.sourceY + oy * 22 + ox * (span / 2 + 12)})`} pointerEvents="none">
-          <rect x={-11} y={-8} width={22} height={16} rx={5} fill="var(--color-sub-950)" stroke={HS_COLOR[hs]} />
-          <text x={0} y={4} textAnchor="middle" className="font-mono text-[11px] font-semibold" fill={HS_COLOR[hs]}>⇄</text>
-        </g>
+    <g>
+      {showName && (
+        <text x={x} y={y - 11} textAnchor="middle" pointerEvents="none" className="select-none font-sans text-[10px]"
+          fill="var(--color-sub-300)" style={{ paintOrder: 'stroke', stroke: 'var(--color-sub-950)', strokeWidth: 3.5 }}>{link.label}</text>
       )}
-    </>
+      <rect x={x0} y={y - 7} width={w} height={14} rx={7} fill="var(--color-sub-950)" stroke="var(--color-sub-700)" pointerEvents="none" />
+      {hs && <text x={x0 + 10} y={y + 3.6} textAnchor="middle" pointerEvents="none" className="font-mono text-[10px] font-semibold" fill={HS_COLOR[hs]}>⇄</text>}
+      {divider > 0 && <line x1={cx(nFwd) - STEP / 2 - divider / 2} y1={y - 4} x2={cx(nFwd) - STEP / 2 - divider / 2} y2={y + 4} stroke="var(--color-sub-600)" pointerEvents="none" />}
+      {wires.map((wi, k) => {
+        const on = isOn(wi.get(snap))
+        const back = k >= nFwd
+        return (
+          <circle key={wi.name} cx={cx(k)} cy={y} r={R} className="strip-dot nopan cursor-pointer"
+            fill={on ? (back ? 'var(--color-out)' : 'var(--color-dp)') : 'var(--color-sub-800)'}
+            stroke={on ? 'none' : back ? '#5fcf8c66' : 'var(--color-sub-600)'} strokeWidth={1}
+            onPointerEnter={(e) => {
+              set({ tip: { link: link.id, wire: wi.name, x: e.clientX, y: e.clientY } })
+              if (full) useApp.getState().setHover(hoverWire(link, wi.name))
+            }}
+            onPointerMove={(e) => set({ tip: { link: link.id, wire: wi.name, x: e.clientX, y: e.clientY } })}
+            onPointerLeave={() => { set({ tip: null }); useApp.getState().setHover(null) }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); useApp.getState().openCode({ file: 'conv_accel.v', wireLine: declLine(D, 'conv_accel.v', wi.name) }) }} />
+        )
+      })}
+    </g>
   )
-}
-
-/** The small tooltip next to the wire under the mouse (its name and value). */
-function WireTip() {
-  const tip = useApp((s) => s.tip)
-  const snap = useSnap()
-  if (!tip) return null
-  const l = D.LINKS.find((x) => x.id === tip.link)!
-  const w = l.wires.find((x) => x.name === tip.wire)!
-  return createPortal(
-    <div className="pointer-events-none fixed z-[1000] rounded-md border border-sub-700 bg-sub-900/95 px-2 py-1 font-mono text-[11.5px] shadow-lg"
-      style={{ left: tip.x + 14, top: tip.y + 12 }}>
-      <span className="text-sub-100">{w.name}</span>
-      {w.width > 1 && <span className="text-sub-600">[{w.width - 1}:0]</span>}
-      <span className="ml-2 text-dp">{fmtVal(w.get(snap), w.width)}</span>
-    </div>,
-    document.body,
-  )
-}
-
-/** Opens conv_accel.v at the lines where this block connects the wires of a link. */
-function showPorts(link: Link, end: 'from' | 'to') {
-  const blockId = link[end][0]
-  const block = D.BLOCKS.find((b) => b.id === blockId)!
-  const hit = portLines(D, blockId, link.wires.map((w) => w.name))
-  if (!hit) return
-  const isPort = blockId === 'host_in' || blockId === 'host_out'
-  const where = isPort ? 'the port list of module conv_accel' : `instance ${block.instance.split(' ')[0]} (${block.module})`
-  const what = hit.lines.length
-    ? `${block.title}: the “${link.label}” wires connect in ${where}, line${hit.lines.length > 1 ? 's' : ''} ${hit.lines.join(', ')}.`
-    : `${block.title}: no line of ${where} names these wires.`
-  const miss = hit.missing.length ? ` Not a port of this block: ${hit.missing.join(', ')}.` : ''
-  useApp.getState().openCode({ file: hit.file, lines: hit.lines, range: [hit.from, hit.to], note: what + miss })
 }
 
 /**
@@ -305,7 +225,7 @@ function PortConnector({ h, live }: { h: BlockData['handles'][number]; live: boo
   const linkId = h.id.slice(0, -2)
   const end: 'from' | 'to' = h.id.endsWith('-s') ? 'from' : 'to'
   const link = D.LINKS.find((l) => l.id === linkId)!
-  const span = bundleSpan(link) + 8
+  const span = cableWidth(link) + 10
   const role = ROLE_OF(link[end][0])
   const pos: React.CSSProperties =
     h.side === 'left' ? { left: -7, top: `${h.at * 100}%`, width: 6, height: span, transform: 'translateY(-50%)' }
@@ -332,33 +252,26 @@ function ZoomWatcher() {
   return null
 }
 
-/** Arrowheads: notched chevrons that scale with the pipe, small arrows for control lines. */
+/** Arrowheads for the cables, one per colour, fixed size. */
 function Markers() {
   const roles = ['ctl', 'mem', 'dp', 'out', 'io'] as const
-  const chevron = (id: string, fill: string) => (
-    <marker key={id} id={id} viewBox="0 0 10 10" refX="6" refY="5" markerWidth="1.7" markerHeight="1.7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 L2.6,5 z" style={{ fill }} />
-    </marker>
-  )
-  const arrow = (id: string, fill: string) => (
-    <marker key={id} id={id} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" style={{ fill }} />
+  const m = (id: string, fill: string) => (
+    <marker key={id} id={id} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 L2.5,5 z" style={{ fill }} />
     </marker>
   )
   return (
     <svg width="0" height="0" className="absolute" aria-hidden>
       <defs>
-        {roles.map((r) => chevron(`pipe-${r}`, mix(ROLE_COLOR[r], 42)))}
-        {roles.map((r) => chevron(`pipe-${r}-live`, mix(ROLE_COLOR[r], 85)))}
-        {chevron('pipe-hover', mix('var(--color-ctl)', 90))}
-        {arrow('line-idle', 'var(--color-sub-600)')}{arrow('line-live', 'var(--color-dp)')}{arrow('line-hover', 'var(--color-ctl)')}
+        {roles.map((r) => m(`cable-${r}`, mix(ROLE_COLOR[r], 60)))}
+        {m('cable-live', 'var(--color-dp)')}{m('cable-hover', 'var(--color-ctl)')}
       </defs>
     </svg>
   )
 }
 
 const nodeTypes = { block: BlockNode }
-const edgeTypes = { wire: SignalEdge }
+const edgeTypes = { cable: CableEdge }
 
 // ---------------------------------------------------------------------------- the canvas
 export function Overview() {
@@ -375,11 +288,11 @@ export function Overview() {
       id: b.id, type: 'block', position: { x: b.x, y: b.y }, width: b.w, height: b.h,
       data: { block: b, handles: handles.get(b.id) ?? [] }, draggable: true, selectable: false,
     }))
-    // one edge per signal: the wires of a link share its two handles, side by side
-    const edges: Edge<WireData>[] = D.LINKS.flatMap((l) => wireLanes(l).map((lane) => ({
-      id: `${l.id}:${lane.wire.name}`, type: 'wire', source: l.from[0], target: l.to[0],
-      sourceHandle: `${l.id}-s`, targetHandle: `${l.id}-t`, data: { link: l, lane }, selectable: false, focusable: false,
-    })))
+    // one cable per connection
+    const edges: Edge<CableData>[] = D.LINKS.map((l) => ({
+      id: l.id, type: 'cable', source: l.from[0], target: l.to[0],
+      sourceHandle: `${l.id}-s`, targetHandle: `${l.id}-t`, data: { link: l }, selectable: false, focusable: false,
+    }))
     return { nodes, edges }
   }, [])
 
@@ -399,7 +312,7 @@ export function Overview() {
         <MiniMap pannable zoomable position="bottom-right" nodeColor={(n) => ROLE_COLOR[(n.data as BlockData).block.role]}
           maskColor="#0a0f1fcc" nodeBorderRadius={4} />
       </ReactFlow>
-      <WireTip />
+      <CableTip />
       <Markers />
       <Legend />
     </div>
@@ -410,28 +323,20 @@ function Legend() {
   const items: [string, string][] = [
     ['ctl', 'Control'], ['mem', 'SRAM'], ['dp', 'Datapath'], ['out', 'Output path'], ['io', 'Chip ports'],
   ]
-  const pipe = (w: number) => (
-    <svg width="40" height="16" aria-hidden>
-      <line x1={2} y1="8" x2="31" y2="8" stroke="#3d5a7a" strokeWidth={w} />
-      <line x1={2} y1="8" x2="31" y2="8" stroke="#0f1530" strokeWidth={w - 3.2} />
-      <path d="M30,2 L40,8 L30,14 L32.6,8 z" fill="#3d5a7a" />
-    </svg>
-  )
   return (
     <div className="pointer-events-none absolute left-4 top-4 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-sub-800 bg-sub-950/85 px-3 py-2 text-[12px] text-sub-300 backdrop-blur">
+      <span className="border-r border-sub-800 pr-4"><WiringToggle /></span>
       {items.map(([r, n]) => (
         <span key={r} className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-sm" style={{ background: ROLE_COLOR[r as keyof typeof ROLE_COLOR] }} />{n}
         </span>
       ))}
-      <span className="flex items-center gap-1.5 border-l border-sub-800 pl-4">{pipe(10)} data, thicker = more bits</span>
-      <span className="flex items-center gap-1.5">
-        <svg width="30" height="8" aria-hidden><line x1="0" y1="4" x2="30" y2="4" stroke="#7d88b8" strokeWidth="4.2" opacity="0.6" /><line x1="0" y1="4" x2="30" y2="4" stroke="#0f1530" strokeWidth="1.8" /></svg>
-        address, bank, counts
-      </span>
-      <span className="flex items-center gap-1.5">
-        <svg width="26" height="6" aria-hidden><line x1="0" y1="3" x2="26" y2="3" stroke="#3a4679" strokeWidth="1.3" strokeDasharray="3 4" /></svg>
-        one control bit (lit when 1)
+      <span className="flex items-center gap-1.5 border-l border-sub-800 pl-4">
+        <svg width="46" height="14" aria-hidden>
+          <rect x="1" y="1" width="44" height="12" rx="6" fill="#0a0f1f" stroke="#26315f" />
+          {[0, 1, 2, 3].map((k) => <circle key={k} cx={9 + k * 9} cy="7" r="2.6" fill={k === 1 ? '#45c4e6' : '#1a2348'} stroke={k === 1 ? 'none' : '#3a4679'} />)}
+        </svg>
+        one dot per signal, lit when active
       </span>
       <span className="flex items-center gap-1.5"><span className="font-mono font-semibold text-out">⇄</span> handshake</span>
       <span className="flex items-center gap-1.5">

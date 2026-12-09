@@ -39,6 +39,7 @@ export function ArrayView({ story = baseStory }: { story?: ArrayStory } = {}) {
   const job = arrayJob(snap, engine)
   const ms = useAnimMs()
   const explainOpen = useApp((s) => s.explainOpen)
+  const full = useApp((s) => s.mode === 'full')
   return (
     // a container query: side by side when there is room, stacked (and scrolling) when not
     <div className="substrate @container h-full w-full overflow-y-auto @4xl:overflow-hidden">
@@ -58,9 +59,11 @@ export function ArrayView({ story = baseStory }: { story?: ArrayStory } = {}) {
       </div>
       <aside className="grid shrink-0 grid-cols-1 gap-3 @xl:grid-cols-2 @4xl:flex @4xl:w-[330px] @4xl:flex-col @4xl:overflow-y-auto @4xl:pr-1">
         <PeCard snap={snap} job={job} />
-        <PixelPanel snap={snap} />
-        <ImageMap snap={snap} job={job} />
-        <KernelMap snap={snap} job={job} />
+        {full && <>
+          <PixelPanel snap={snap} />
+          <ImageMap snap={snap} job={job} />
+          <KernelMap snap={snap} job={job} />
+        </>}
       </aside>
     </div>
     </div>

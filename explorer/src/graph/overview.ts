@@ -22,6 +22,8 @@ export interface Block {
   badge?: (s: Snapshot) => string
   busy?: (s: Snapshot) => boolean
   drill?: 'array'
+  /** has a logic view (see src/logic/bind.ts) */
+  logic?: boolean
 }
 
 export interface Wire {
@@ -132,3 +134,13 @@ export function bundleSpan(l: Link): number {
   const ls = wireLanes(l)
   return ls.length ? ls[ls.length - 1].offset - ls[0].offset + (ls[0].width + ls[ls.length - 1].width) / 2 : 0
 }
+
+// ---------------------------------------------------------------------------- cables
+/** Cable thickness in the block diagram: 2 px for a few bits, up to 6 px for the widest buses. */
+export const cableWidth = (l: Link) => {
+  const bits = l.wires.reduce((a, w) => a + w.width, 0)
+  return Math.min(6, 2 + Math.log2(Math.max(1, bits)) * 0.55)
+}
+
+/** The signals of a link in the order of its strip of dots: forward control, numbers, data; then those going back. */
+export const stripOrder = (l: Link) => lanesOf(l).flatMap((ln) => ln.wires)
