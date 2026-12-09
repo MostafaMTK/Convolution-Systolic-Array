@@ -1,9 +1,13 @@
 # Handoff: weight-stationary optimized (`ws-optimized`)
 
 Goal: take the clean `weight-stationary` design and apply two kinds of optimization: the ones that worked on
-`base-optimized`, and ones specific to weight-stationary. Then find out whether it beats base-optimized on the
-three graded axes (Time, Area, Energy). This file covers how the design works, what to try, in which order,
-how to measure, and when to stop.
+`base-optimized`, and ones specific to weight-stationary. Then **measure it against base-optimized** on the
+three graded axes (Time, Area, Energy) and **choose one of the two designs** to submit. This file covers how
+the design works, what to try, in which order, and how to measure.
+
+**The point is the comparison, not winning.** Finish the whole plan and take ws-optimized through a clean
+full flow, even if the projections say it will only tie or lose. A measured ws-optimized result is what the
+choice needs. A step that cannot work is recorded with its reason and skipped; the rest still get built.
 
 Repo: `MostafaMTK/Convolution-Systolic-Array`.
 
@@ -166,11 +170,17 @@ Not worth trying (already measured on base-optimized):
 | Time (@ ~16.5 ns) | ~0.20 ms | 0.267 |
 | Energy | ~4.5–5.0 µJ | 5.50 |
 
-So it **can** beat base-optimized on all three axes, but only if B1 (time) and B2 + A4 (flops, macros) all land.
-Without B2, power stays about 26 mW and energy ties at best. Without A4, area loses by about 0.19 mm².
+These first estimates were too optimistic. Status on `ws-optimized` (see `docs/ws_optimized.md` there):
+- **Done:** A1, A2, B2 + B4. All tests pass; ref 15,797 cycles; 6,316 flops (Yosys proxy).
+- **B1 cannot work:** the segment gap comes from the pixel input bandwidth, not from the schedule.
+- **B2 saves less than planned** (−436 flops with B4, not −800): a forward shift chain would need a
+  broadcast enable, which breaks the neighbours-only rule.
+- **Updated projection after B3 + A3 + A4:** about 13,950 cycles, about 6,000 flops, about 26 mW. Against
+  base-optimized: time about −14%, area about −5%, energy about +10%.
 
-**Stop rule:** if after A1–A4 + B1 the ref is not below ~13,000 cycles, or the post-synthesis flop count after
-B2 is above ~5,500, stop. Report the numbers: base-optimized stays the submission.
+**No stop rule.** The earlier stop rule (≤ 13,000 cycles, ≤ 5,500 flops) is withdrawn. Build B3, A3 and A4,
+then run the full flow, whatever the projection. Drop a single step only if it breaks a spec rule or cannot
+pass the tests, and write down why.
 
 ---
 
@@ -233,3 +243,9 @@ Only `VERILOG_FILES` (add `psum_feeder.v`) and macro instance names may differ. 
 3. One clean full flow of the final combination: `ppa.md`, GLS log, metrics.
 4. A new column in `docs/comparison.md` (base / pipeline / weight-stationary / base-optimized /
    ws-optimized). PPA marks are recomputed against the best of the five.
+5. **A side-by-side decision: ws-optimized against base-optimized.**
+   - Measured time, area, energy and power, and their ratios.
+   - Time × area × energy as one combined number.
+   - The PPA marks of each.
+   - Risk notes: flow cleanliness, timing margin, test coverage.
+   - A recommendation of which of the two to submit, and why.
