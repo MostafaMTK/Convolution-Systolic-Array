@@ -4,8 +4,17 @@ import { useApp } from '../store'
 import { hoverSignal } from '../explain/hovers'
 import { timed } from '../ui/prof'
 
-const ROWS = ['clk', 'rst_n', 'start', 'ready', 'in_valid', 'in_ready', 'in_data', 'state', 'cmd_mac', 'cmd_wi',
+const PREFERRED = ['clk', 'rst_n', 'start', 'ready', 'in_valid', 'in_ready', 'in_data', 'state', 'cmd_mac', 'cmd_wi',
   'tok_mac', 'tok_w', 'top_res_valid', 'row_valid', 'words_ready', 'out_valid', 'out_ready', 'out_data', 'words_sent', 'done']
+// the preferred rows this design records; a design with other wires fills the rest with its own
+const ROWS = (() => {
+  const have = D.TRACES.map((t) => t.name)
+  const rows = PREFERRED.filter((n) => n === 'clk' || have.includes(n))
+  const extra = have.filter((n) => !rows.includes(n))
+  const at = rows.indexOf('state') + 1
+  rows.splice(at, 0, ...extra.slice(0, Math.max(0, PREFERRED.length - rows.length)))
+  return rows
+})()
 const ROW_H = 20, LABEL_W = 132, HEAD_H = 18
 const CHAR_W = 6.02            // width of one character of 10px IBM Plex Mono
 const width = (name: string) => (name === 'clk' ? 1 : D.TRACES.find((t) => t.name === name)?.width ?? 1)

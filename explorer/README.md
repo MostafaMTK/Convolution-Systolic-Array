@@ -1,9 +1,19 @@
 # conv_accel explorer
 
 An interactive page that teaches how this project's convolution accelerator works. It runs a
-cycle-accurate TypeScript copy of `../rtl/` in the browser: you can pick a job, step clock by
+cycle-accurate TypeScript copy of the RTL in the browser: you can pick a job, step clock by
 clock, watch data move through the 8 × 8 systolic array, hover wires to read their values,
 and open the Verilog of any block.
+
+It holds four versions of the accelerator, one per folder of `../designs/`. Pick one with the
+design menu in the header, or with `?design=<id>` in the URL:
+
+| id | Design | What changes |
+|---|---|---|
+| `base` | Base (the root `rtl/`) | output-stationary array; kernel, image, compute and output run one after the other |
+| `pipeline` | Pipeline | the same datapath, but the next job loads while the current one computes and drains |
+| `base-optimized` | Base optimized | the image streams into a row ring while the array computes; shadow pixels, drain through acc, a word out every cycle |
+| `weight-stationary` | Weight stationary | each PE keeps a weight; psums walk a snake through the 64 PEs while pixels flow the other way |
 
 ```bash
 cd explorer
@@ -42,17 +52,17 @@ npm run build      # static site in dist/ (open with any static server)
 
 ## How the simulation stays faithful to the RTL
 
-`src/sim/model.ts` mirrors each RTL module, register by register. `tests/model.test.ts`
-compares it with an iverilog run of the real RTL, on every cycle, for the top-level ports,
-the internal buses, the controller state and every register of all 64 PEs:
+Each design's `src/designs/<id>/model.ts` mirrors its RTL modules, register by register.
+`tests/model.test.ts` compares every design with an iverilog run of its own RTL
+(`../designs/<id>/rtl`), on every cycle of p1..p6, for the top-level ports, the internal buses,
+the controller state and the registers of all 64 PEs (the list is `src/designs/<id>/checks.ts`):
 
 ```bash
-npm run traces     # iverilog + the sky130 SRAM models -> traces/*.vcd (p1..p2 by default)
-bash tools/trace.sh public/p1 public/p2 public/p3 public/p4 public/p5
-npm test           # model vs traces, and engine outputs vs the gold model for p1..p6
+for d in base pipeline base-optimized weight-stationary; do npm run traces -- $d; done
+npm test           # models vs traces, engine outputs vs the gold model, diagram ports, code probes
 ```
 
-**If you change the RTL, update `src/sim/model.ts` and run the traces and the tests again.**
+**If you change a design's RTL, update its `model.ts` and run its traces and the tests again.**
 
 The testbench port (`src/sim/driver.ts`) uses its own random numbers for stalls, so a test with
 stalls (p5) stalls on different cycles than in iverilog. The protocol and the outputs are the
@@ -62,9 +72,11 @@ same. The model-vs-trace test drives the model with the trace's own inputs, so i
 
 | Path | Content |
 |---|---|
-| `src/sim/` | the RTL model (`model.ts`, `state.ts`), testbench driver, engine (history, events), jobs |
-| `src/graph/overview.ts` | blocks, wires and plain-language descriptions of the block diagram |
+| `src/designs/<id>/` | one design: model and state, trace checks, block diagram (`blocks.ts`), code probes, tour, narration, array view |
+| `src/designs/active.ts` | the list of designs and the one selected |
+| `src/sim/` | testbench driver, engine (history, events), jobs, SRAM model |
+| `src/graph/overview.ts` | how a block diagram is drawn |
 | `src/views/` | block diagram, systolic array, code panel, waveform |
 | `src/ui/` | transport bar, job picker |
 | `tests/` | model vs iverilog traces, engine vs gold model |
-| `tools/trace.sh` | writes the reference traces |
+| `tools/trace.sh` | writes the reference traces of one design to `traces/<id>/` |

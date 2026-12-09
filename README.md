@@ -16,6 +16,13 @@ Convolution accelerator, CMPG307 VLSI, Fall 2026. The specification is the proje
 The kit files are copied into the team repository with the same paths. Every command below
 is run from the repository root, on the course machine (Course Guide: Tool Setup).
 
+## Designs and the explorer
+
+`designs/` holds four versions of the accelerator, each with its own `rtl/` and `tb/`:
+`base` (the same as `rtl/`), `pipeline`, `base-optimized` and `weight-stationary`. Each one is
+also on its own branch, with its RTL at the root, for the flow. `explorer/` is a web
+simulator of all four, checked against iverilog cycle by cycle (see `explorer/README.md`).
+
 ## Paths
 
 ```bash
