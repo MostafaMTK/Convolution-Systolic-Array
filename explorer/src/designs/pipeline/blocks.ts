@@ -210,6 +210,11 @@ export const LINKS: Link[] = [
     live: (s) => !!s.sig.wt_rd_en,
   },
   {
+    id: 'wt_busy', kind: 'control', from: ['weight_feeder', 'top', 0.9], to: ['output_side', 'bottom', 0.25], label: 'port in use',
+    wires: [w('wt_rd_en', 1, (s) => s.sig.wt_rd_en), w('wt_rd_bank', 1, (s) => s.sig.wt_rd_bank)],
+    live: (s) => !!s.sig.wt_rd_en,
+  },
+  {
     id: 'tok', kind: 'bus', from: ['weight_feeder', 'bottom', 0.5], to: ['pe_array', 'top', 0.5], label: 'tokens',
     wires: [
       w('tok_w', 8, (s) => s.sig.tok_w), w('tok_shift', 1, (s) => s.sig.tok_shift), w('tok_mac', 1, (s) => s.sig.tok_mac),
