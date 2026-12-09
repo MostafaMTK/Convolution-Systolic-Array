@@ -9,8 +9,9 @@ import type { DesignDef } from './types'
 import { base } from './base'
 import { pipeline } from './pipeline'
 import { baseOptimized } from './base-optimized'
+import { weightStationary } from './weight-stationary'
 
-export const DESIGNS: DesignDef[] = [base, pipeline, baseOptimized]
+export const DESIGNS: DesignDef[] = [base, pipeline, baseOptimized, weightStationary]
 
 function pick(): DesignDef {
   let id: string | null = null
