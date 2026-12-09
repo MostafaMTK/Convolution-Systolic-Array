@@ -8,7 +8,7 @@ import { D } from '../designs/active'
 import { caseKey, findCases, type Case } from '../memory/cases'
 import { historyOf, lastAddr, lastWrite, writtenBefore, type History } from '../memory/history'
 import { BUFFER_WORDS, byteOf, pixelLoc, weightLoc, type Access, type Unit } from '../memory/layout'
-import type { MemoryDesign } from '../memory/types'
+import { macroOf, type MemoryDesign } from '../memory/types'
 import type { Snapshot } from '../sim/engine'
 import type { OutJob } from '../memory/types'
 import { useApp, useSnap, type MemUnit } from '../store'
@@ -26,6 +26,10 @@ const BASE_UNITS: { id: MemUnit; n: number; title: string; sub: string; color: s
   { id: 'output', n: 5, title: 'Output side', sub: 'output buffer → out_data', color: '#d46ba8' },
 ]
 const UNITS = BASE_UNITS.map((u) => ({ ...u, title: M.unitText?.[u.id]?.title ?? u.title, sub: M.unitText?.[u.id]?.sub ?? u.sub }))
+const ROWS = M.rows
+const KRAM = ROWS?.kernelRam ?? 'out'
+const pLoc = ROWS?.pixelLoc ?? pixelLoc
+const mac = (s: Snapshot, ram: 'img' | 'out', bank: number) => macroOf(M, s, ram, bank)
 const unitColor = (u: Unit) => UNITS.find((x) => x.id === u)!.color
 const FEEDER_COLORS = ['#45c4e6', '#7dd3fc', '#38bdf8', '#22d3ee', '#a5f3fc', '#67e8f9', '#0ea5e9', '#06b6d4']
 
@@ -75,12 +79,14 @@ export function MemoryView() {
     return now?.addr ?? lastAddr(hist, unit, ram, lo, hi, cycle) ?? lo
   }
   const imgAddrs = useMemo(() => { const a: number[] = []; for (let r2 = 0; r2 < Math.ceil(N / 2); r2++) for (let w = 0; w < Math.ceil(N / 4); w++) a.push(r2 * 16 + w); return a }, [N])
-  const imgDump = <MemDump key="dimg" {...pp} ram="img" lo={0} hi={511} addrs={imgAddrs} centre={centre('img', 0, 511)} rows={DUMP_ROWS}
-    title="Image RAM, word by word" meaning={(b, a) => imgMeaning(b, a, N)} />
-  const kerDump = <MemDump key="dker" {...pp} ram="out" lo={kLo} hi={kHi} addrs={kerList} centre={centre('out', kLo, kHi)} rows={Math.min(DUMP_ROWS, kerRows)}
-    title="Kernel area (output RAM), word by word" meaning={(b, a) => (M.kernelMeaning ?? kerMeaning)(b, a, K, kb)} />
-  const bufDump = <MemDump key="dbuf" {...pp} ram="out" lo={0} hi={127} centre={centre('out', 0, 127)} rows={DUMP_ROWS}
-    title="Output buffer (output RAM), word by word" meaning={(b, a) => bufMeaning(b, a, wordIn)} />
+  const imgHi = ROWS ? 191 : 511
+  const imgDump = <MemDump key="dimg" {...pp} ram="img" lo={0} hi={imgHi} addrs={ROWS ? ROWS.imgAddrs(N) : imgAddrs} centre={centre('img', 0, imgHi)} rows={DUMP_ROWS}
+    title="Image RAM, word by word" meaning={(b, a) => (ROWS ? ringMeaning(b, a, N, snap) : imgMeaning(b, a, N))} />
+  const kerDump = <MemDump key="dker" {...pp} ram={KRAM} lo={kLo} hi={kHi} addrs={kerList} centre={centre(KRAM, kLo, kHi)} rows={Math.min(DUMP_ROWS, kerRows)}
+    title={`Kernel area (${KRAM === 'img' ? 'image' : 'output'} RAM), word by word`} meaning={(b, a) => (M.kernelMeaning ?? kerMeaning)(b, a, K, kb)} />
+  const bufHi = ROWS ? 255 : 127
+  const bufDump = <MemDump key="dbuf" {...pp} ram="out" lo={0} hi={bufHi} centre={centre('out', 0, bufHi)} rows={DUMP_ROWS}
+    title="Output buffer (output RAM), word by word" meaning={(b, a) => (ROWS ? slotMeaning(b, a, Wout, snap) : bufMeaning(b, a, wordIn))} />
   const unitBlock = <UnitBlock key="unit" unit={unit} snap={snap} feeder={feeder} />
   type Part = { el: React.ReactNode; w: number; h: number }
   const U: Part = { el: unitBlock, w: UNIT_W, h: UNIT_H[unit] }
@@ -100,11 +106,11 @@ export function MemoryView() {
       arrows = ['dout1 (port 1)', 'tok_w + control bits\n→ top row of the array']
       break
     case 'writer':
-      parts = [{ el: <OutImagePanel key="oi" {...pp} Wout={Wout} J={J} />, w: oiW, h: oiH }, U, { el: bufDump, ...dumpImg }]
+      parts = [{ el: ROWS ? <OutRowsPanel key="oi" {...pp} Wout={Wout} /> : <OutImagePanel key="oi" {...pp} Wout={Wout} J={J} />, w: oiW, h: oiH }, U, { el: bufDump, ...dumpImg }]
       arrows = ['row_pixels: a tile row\nfrom the rescalers', 'port 0: wa_* (channel A)\nwb_* (channel B)']
       break
     case 'output':
-      parts = [{ el: bufDump, ...dumpImg }, U, { el: <OutImagePanel key="oi" {...pp} Wout={Wout} J={J} />, w: oiW, h: oiH }]
+      parts = [{ el: bufDump, ...dumpImg }, U, { el: ROWS ? <OutRowsPanel key="oi" {...pp} Wout={Wout} /> : <OutImagePanel key="oi" {...pp} Wout={Wout} J={J} />, w: oiW, h: oiH }]
       arrows = ['dout1 (port 1)', 'out_data, out_valid →\n← out_ready (the host)']
       break
   }
@@ -212,9 +218,10 @@ function ImagePanel({ N, G, snap, written, acc, unit, feeder, hist, cycle, setTi
   for (let R = 0; R < G; R++) {
     const vals: number[] = [], wr: number[] = []
     for (let C = 0; C < G; C++) {
-      const L = pixelLoc(R, C)
-      vals.push(byteOf(snap.st.img[L.bank].mem[L.addr], L.byte))
-      wr.push(((written.get(`img:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1)
+      const L = pLoc(R, C)
+      const held = !ROWS || ROWS.imgRowOf(L.bank, L.addr, snap) === R
+      vals.push(held ? byteOf(mac(snap, 'img', L.bank).mem[L.addr], L.byte) : -1)
+      wr.push(held ? ((written.get(`img:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1 : 0)
     }
     rows.push(<ImgRow key={R} R={R} N={N} G={G} vals={vals.join(',')} wr={wr.join('')} />)
   }
@@ -223,11 +230,12 @@ function ImagePanel({ N, G, snap, written, acc, unit, feeder, hist, cycle, setTi
     const r = e.currentTarget.getBoundingClientRect()
     const C = Math.floor(((e.clientX - r.left) / r.width) * G), R = Math.floor(((e.clientY - r.top) / r.height) * G)
     if (R < 0 || C < 0 || R >= G || C >= G) return setTip(null)
-    const L = pixelLoc(R, C)
-    const v = byteOf(snap.st.img[L.bank].mem[L.addr], L.byte)
+    const L = pLoc(R, C)
+    const v = byteOf(mac(snap, 'img', L.bank).mem[L.addr], L.byte)
     const w = lastWrite(hist, 'img', L.bank, L.addr, L.byte, cycle)
+    const there = ROWS ? ROWS.imgRowOf(L.bank, L.addr, snap) : R
     setTip({ x: e.clientX, y: e.clientY, lines: [
-      R < N && C < N ? `pixel (${R}, ${C}) = ${v}` : `(${R}, ${C}): outside the ${N} × ${N} image`,
+      there !== R ? `(${R}, ${C}): not in the ring now (its slot ${there < 0 ? 'is free' : `holds row ${there}`})` : R < N && C < N ? `pixel (${R}, ${C}) = ${v}` : `(${R}, ${C}): outside the ${N} × ${N} image`,
       `bank ${L.bank}, address ${L.addr}, byte ${L.byte}  (word ${L.addr & 15} of row ${R})`,
       w ? `written by the input side (${w.who}) at cycle ${w.cycle}` : 'not written yet in this run',
     ] })
@@ -235,7 +243,7 @@ function ImagePanel({ N, G, snap, written, acc, unit, feeder, hist, cycle, setTi
   return (
     <g>
       <text x={0} y={14} style={mono(13, 600)} fill="var(--color-sub-100)">Image RAM</text>
-      <Lines y={32} lines={['2 macros (banks) × 512 words of 4 pixels, row-aligned:', 'row R → bank R mod 2, 16 words per row;', 'pixel (R, C) → address (R/2)·16 + C/4, byte C mod 4.']} />
+      <Lines y={32} lines={ROWS?.imgText ?? ['2 macros (banks) × 512 words of 4 pixels, row-aligned:', 'row R → bank R mod 2, 16 words per row;', 'pixel (R, C) → address (R/2)·16 + C/4, byte C mod 4.']} />
       <g transform={`translate(${IL},${IT})`}>
         {rows}
         {/* word boundaries (4 pixels) */}
@@ -244,8 +252,8 @@ function ImagePanel({ N, G, snap, written, acc, unit, feeder, hist, cycle, setTi
         <rect x={0} y={0} width={N * IC} height={N * IC} fill="none" stroke="#a7b0d6" strokeWidth={1.4} pointerEvents="none" />
         <rect x={0} y={0} width={G * IC} height={G * IC} fill="transparent" onPointerMove={hover} onPointerLeave={() => setTip(null)} />
         {/* this cycle's accesses */}
-        {mine.map((a, i) => <ImgAccess key={i} a={a} G={G} />)}
-        {unit === 'feeder' && <FeederMarks snap={snap} feeder={feeder} G={G} />}
+        {mine.map((a, i) => <ImgAccess key={i} a={a} G={G} snap={snap} />)}
+        {unit === 'feeder' && !ROWS && <FeederMarks snap={snap} feeder={feeder} G={G} />}
       </g>
     </g>
   )
@@ -256,14 +264,14 @@ const ImgRow = memo(function ImgRow({ R, N, G, vals, wr }: { R: number; N: numbe
   return (
     <g pointerEvents="none">
       <text x={-IL + 4} y={R * IC + 11.5} style={mono(8.5)} fill={R < N ? 'var(--color-sub-300)' : 'var(--color-sub-600)'}>
-        {`R${R}`}<tspan dx={4} fill={R & 1 ? '#d46ba8' : '#45c4e6'}>{`b${R & 1}`}</tspan><tspan dx={4} fill="var(--color-sub-400)">{`@${(R >> 1) * 16}`}</tspan>
+        {`R${R}`}<tspan dx={4} fill={R & 1 ? '#d46ba8' : '#45c4e6'}>{`b${R & 1}`}</tspan><tspan dx={4} fill="var(--color-sub-400)">{`@${pLoc(R, 0).addr}`}</tspan>
       </text>
       <rect x={-6} y={R * IC} width={4} height={IC} fill={R & 1 ? '#d46ba8' : '#45c4e6'} opacity={0.7} />
       {vs.map((v, C) => {
         const inside = R < N && C < N, w = wr[C] === '1'
         return (
           <g key={C}>
-            <rect x={C * IC + 0.5} y={R * IC + 0.5} width={IC - 1} height={IC - 1} fill={w ? shade(v) : inside ? '#141b3a' : 'url(#hatch)'} />
+            <rect x={C * IC + 0.5} y={R * IC + 0.5} width={IC - 1} height={IC - 1} fill={v < 0 ? '#0c1126' : w ? shade(v) : inside ? '#141b3a' : 'url(#hatch)'} />
             {w && <text x={C * IC + IC / 2} y={R * IC + 10.5} textAnchor="middle" style={mono(5.6)} fill={ink(v)}>{v}</text>}
           </g>
         )
@@ -273,9 +281,9 @@ const ImgRow = memo(function ImgRow({ R, N, G, vals, wr }: { R: number; N: numbe
 })
 
 /** One access on the image RAM: its word outlined, the bytes written lit, a tag saying who. */
-function ImgAccess({ a, G }: { a: Access; G: number }) {
-  const R = ((a.addr >> 4) << 1) | a.bank, C0 = (a.addr & 15) * 4
-  if (R >= G) return null
+function ImgAccess({ a, G, snap }: { a: Access; G: number; snap: Snapshot }) {
+  const R = ROWS ? ROWS.imgRowOf(a.bank, a.addr, snap) : ((a.addr >> 4) << 1) | a.bank, C0 = (a.addr & 15) * 4
+  if (R < 0 || R >= G) return null
   const color = unitColor(a.unit)
   return (
     <g pointerEvents="none">
@@ -321,14 +329,14 @@ function KernelPanel({ K, kb, snap, written, acc, unit, hist, cycle, setTip }: P
   const cells = []
   for (let wi = 0; wi < K * K; wi++) {
     const L = weightAt(wi)
-    const v = byteOf(snap.st.out[L.bank].mem[L.addr], L.byte)
-    const w = ((written.get(`out:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1
+    const v = byteOf(mac(snap, KRAM, L.bank).mem[L.addr], L.byte)
+    const w = ((written.get(`${KRAM}:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1
     const u = Math.floor(wi / K), vv = wi % K
-    const lit = acc.some((a) => a.ram === 'out' && a.bank === L.bank && a.addr === L.addr)
+    const lit = acc.some((a) => a.ram === KRAM && a.bank === L.bank && a.addr === L.addr)
     cells.push(
       <g key={wi} transform={`translate(${vv * KC},${u * KC})`}>
         <rect x={0.5} y={0.5} width={KC - 1} height={KC - 1} rx={2} fill={w ? shade(v) : '#141b3a'} stroke={L.bank ? '#d46ba855' : '#45c4e655'} />
-        {lit && <rect x={1} y={1} width={KC - 2} height={KC - 2} rx={2} fill="none" stroke={acc.find((a) => a.ram === 'out' && a.bank === L.bank && a.addr === L.addr)!.unit === 'input' ? unitColor('input') : unitColor('weight')} strokeWidth={2.2} />}
+        {lit && <rect x={1} y={1} width={KC - 2} height={KC - 2} rx={2} fill="none" stroke={acc.find((a) => a.ram === KRAM && a.bank === L.bank && a.addr === L.addr)!.unit === 'input' ? unitColor('input') : unitColor('weight')} strokeWidth={2.2} />}
         {w ? <text x={KC / 2} y={KC / 2 + 3} textAnchor="middle" style={mono(8)} fill={ink(v)}>{v}</text> : null}
         <text x={2} y={7} style={mono(5.5)} fill={w && v > 150 ? '#0a0f1f' : '#7d88b8'}>{wi}</text>
       </g>,
@@ -340,16 +348,16 @@ function KernelPanel({ K, kb, snap, written, acc, unit, hist, cycle, setTip }: P
     const vv = Math.floor(((e.clientX - r.left) / r.width) * K), u = Math.floor(((e.clientY - r.top) / r.height) * K)
     if (u < 0 || vv < 0 || u >= K || vv >= K) return setTip(null)
     const wi = u * K + vv, L = weightAt(wi)
-    const w = lastWrite(hist, 'out', L.bank, L.addr, L.byte, cycle)
+    const w = lastWrite(hist, KRAM, L.bank, L.addr, L.byte, cycle)
     setTip({ x: e.clientX, y: e.clientY, lines: [
-      `weight W[${u}][${vv}] (wi = ${wi}) = ${byteOf(snap.st.out[L.bank].mem[L.addr], L.byte)}`,
+      `weight W[${u}][${vv}] (wi = ${wi}) = ${byteOf(mac(snap, KRAM, L.bank).mem[L.addr], L.byte)}`,
       `${M.weightLoc ? `kernel row ${u}` : `kernel word ${wi >> 2}`}: bank ${L.bank}, address ${L.addr}, byte ${L.byte}`,
       w ? `written by the input side at cycle ${w.cycle}` : 'not written yet in this run',
     ] })
   }
   return (
     <g>
-      <text x={0} y={14} style={mono(13, 600)} fill="var(--color-sub-100)">Kernel area of the output RAM</text>
+      <text x={0} y={14} style={mono(13, 600)} fill="var(--color-sub-100)">Kernel area of the {KRAM === 'img' ? 'image' : 'output'} RAM</text>
       <Lines y={32} lines={M.kernelText?.(kb) ?? [`Addresses ${kb}–${kb + 31} of both banks.`, 'Weight wi = u·K + v → kernel word wi/4:', `bank (wi/4) mod 2, address ${kb} + wi/8, byte wi mod 4.`, 'Cell outline: its bank (cyan 0, pink 1).']} />
       <g transform={`translate(70,92)`}>
         {Array.from({ length: K }, (_, u) => <text key={u} x={-8} y={u * KC + KC / 2 + 3} textAnchor="end" style={mono(9)} fill="var(--color-sub-400)">u={u}</text>)}
@@ -441,6 +449,76 @@ function OutImagePanel({ Wout, J, snap, written, acc, unit, hist, cycle, setTip 
   )
 }
 
+// ---------------------------------------------------------------------------- the output image, row slots
+/** The output image of a design with output row slots (RowLayout): each row lives in its slot until read. */
+function OutRowsPanel({ Wout, snap, written, acc, hist, cycle, setTip }: PanelProps & { Wout: number }) {
+  const rows = ROWS!
+  const { ready, read } = rows.outProgress(snap)
+  const cells = []
+  for (let r = 0; r < Wout; r++) for (let c = 0; c < Wout; c++) {
+    const L = rows.outPixelLoc(r, c)
+    const here = rows.outRowOf(L.bank, L.addr, snap) === r
+    const done = here && (((written.get(`out:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1)
+    const v = byteOf(mac(snap, 'out', L.bank).mem[L.addr], L.byte)
+    cells.push(
+      <g key={r * Wout + c} transform={`translate(${c * OC},${r * OC})`}>
+        <rect x={0.5} y={0.5} width={OC - 1} height={OC - 1} fill={done ? shade(v) : r < read ? '#0f1530' : '#141b3a'} opacity={r < read ? 0.45 : 1} />
+        {done ? <text x={OC / 2} y={10.5} textAnchor="middle" style={mono(5.6)} fill={ink(v)}>{v}</text> : null}
+      </g>,
+    )
+  }
+  const lit: { r: number; c: number; color: string; dashed?: boolean; v?: number }[] = []
+  for (const a of acc) {
+    if (a.ram !== 'out') continue
+    const r = rows.outRowOf(a.bank, a.addr, snap), c0 = (a.addr & 15) * 4
+    if (r < 0) continue
+    for (let b = 0; b < 4; b++) {
+      if (a.unit === 'writer' && (a.mask! >> b) & 1) lit.push({ r, c: c0 + b, color: unitColor('writer'), v: byteOf(a.data!, b) })
+      if (a.unit === 'output') lit.push({ r, c: c0 + b, color: unitColor('output'), dashed: true })
+    }
+  }
+  const hover = (e: React.PointerEvent<SVGRectElement>) => {
+    const rr = e.currentTarget.getBoundingClientRect()
+    const c = Math.floor(((e.clientX - rr.left) / rr.width) * Wout), r = Math.floor(((e.clientY - rr.top) / rr.height) * Wout)
+    if (r < 0 || c < 0 || r >= Wout || c >= Wout) return setTip(null)
+    const L = rows.outPixelLoc(r, c), there = rows.outRowOf(L.bank, L.addr, snap)
+    const wr = there === r ? lastWrite(hist, 'out', L.bank, L.addr, L.byte, cycle) : undefined
+    setTip({ x: e.clientX, y: e.clientY, lines: [
+      `output pixel (${r}, ${c})`,
+      `address ${L.addr}, byte ${L.byte} (slot ${L.addr >> 4}, word ${L.addr & 15})`,
+      there === r ? `value ${byteOf(mac(snap, 'out', L.bank).mem[L.addr], L.byte)}${r < read ? ', already read' : r < ready ? ', row complete' : ''}` : r < read ? 'read; its slot now holds a later row' : 'not written yet',
+      wr ? `written by the output writer at cycle ${wr.cycle}` : '',
+    ].filter(Boolean) })
+  }
+  return (
+    <g>
+      <text x={0} y={14} style={mono(13, 600)} fill="var(--color-sub-100)">The output image, as the buffer holds it</text>
+      <Lines y={32} lines={rows.outText} />
+      <g transform="translate(60,92)">
+        {Array.from({ length: Wout }, (_, r) => <text key={r} x={-6} y={r * OC + 11} textAnchor="end" style={mono(8.5)} fill={r < ready ? '#5fcf8c' : 'var(--color-sub-400)'}>r{r}</text>)}
+        <g pointerEvents="none">{cells}</g>
+        {lit.filter((x) => x.r < Wout && x.c < Wout).map((x, i) => (
+          <g key={i} pointerEvents="none">
+            {x.dashed ? <rect x={x.c * OC} y={x.r * OC} width={OC} height={OC} fill="none" stroke={x.color} strokeWidth={2} strokeDasharray="3 2" />
+              : <><rect x={x.c * OC + 1} y={x.r * OC + 1} width={OC - 2} height={OC - 2} fill={x.color} />
+                <text x={x.c * OC + OC / 2} y={x.r * OC + 10.5} textAnchor="middle" style={mono(5.6, 600)} fill="#0a0f1f">{x.v}</text></>}
+          </g>
+        ))}
+        <rect x={0} y={0} width={Wout * OC} height={Wout * OC} fill="transparent" onPointerMove={hover} onPointerLeave={() => setTip(null)} />
+      </g>
+    </g>
+  )
+}
+
+const ringMeaning = (bank: number, addr: number, N: number, s: Snapshot) => {
+  const R = ROWS!.imgRowOf(bank, addr, s), C = (addr & 15) * 4
+  return R < 0 ? `slot ${((addr >> 4) << 1) | bank}: free` : R < N && C < N ? `row ${R}, px ${C}–${Math.min(C + 3, N - 1)}` : `row ${R}, past the image`
+}
+const slotMeaning = (bank: number, addr: number, Wout: number, s: Snapshot) => {
+  const r = ROWS!.outRowOf(bank, addr, s), c = (addr & 15) * 4
+  return r < 0 ? `slot ${addr >> 4}: free` : c < Wout ? `row ${r}, px ${c}–${Math.min(c + 3, Wout - 1)}` : `row ${r}, unused`
+}
+
 // ---------------------------------------------------------------------------- memory, word by word
 const DUMP_W = 430, DUMP_ROWS = 20, DR = 22, DC = 24
 const dumpH = (rows: number) => 64 + rows * DR + 26
@@ -472,14 +550,14 @@ function MemDump({ ram, lo, hi, addrs, centre, rows, title, meaning, snap, writt
   rows = shown.length
   const rowOf = new Map(shown.map((a, i) => [a, i]))
   const start = shown[0] ?? lo
-  const mem = ram === 'img' ? snap.st.img : snap.st.out
+  const banks = ram === 'out' && ROWS ? Array.from({ length: ROWS.outBanks }, (_, b) => b) : [0, 1]
   const here = acc.filter((a) => a.ram === ram && rowOf.has(a.addr))
   const bx = (bank: number) => 58 + bank * 186
   return (
     <g>
       <text x={0} y={14} style={mono(13, 600)} fill="var(--color-sub-100)">{title}</text>
       <text x={0} y={30} style={mono(10)} fill="var(--color-sub-400)">Addresses {start}–{shown[rows - 1] ?? start}{addrs ? ' (only those the job uses)' : ` of ${lo}–${hi}`}; the window follows this unit.</text>
-      {[0, 1].map((b) => (
+      {banks.map((b) => (
         <g key={b}>
           <text x={bx(b)} y={52} style={mono(10.5, 600)} fill={b ? '#d46ba8' : '#45c4e6'}>bank {b}</text>
           {[0, 1, 2, 3].map((k) => <text key={k} x={bx(b) + k * DC + DC / 2} y={64} textAnchor="middle" style={mono(8)} fill="var(--color-sub-500)">b{k}</text>)}
@@ -495,8 +573,8 @@ function MemDump({ ram, lo, hi, addrs, centre, rows, title, meaning, snap, writt
             {jump && <line x1={0} y1={y - 1.5} x2={DUMP_W - 10} y2={y - 1.5} stroke="#3a4679" strokeDasharray="2 3" />}
             <text x={0} y={y + 14} style={mono(10)} fill="var(--color-sub-300)">{addr}</text>
             <text x={28} y={y + 14} style={mono(8)} fill="var(--color-sub-500)">{`0x${addr.toString(16)}`}</text>
-            {[0, 1].map((b) => {
-              const word = mem[b].mem[addr]
+            {banks.map((b) => {
+              const word = mac(snap, ram, b).mem[addr]
               const wm = written.get(`${ram}:${b}:${addr}`) ?? 0
               return (
                 <g key={b}>
@@ -642,7 +720,7 @@ function InputUnit({ snap }: { snap: Snapshot }) {
         <div className="mt-1 flex items-center gap-2"><span className="font-mono text-[11.5px] text-sub-400">in_data</span><Bytes vals={b4(snap.inp.in_data)} labels={['b0', 'b1', 'b2', 'b3']} hi={snap.inp.in_valid && g.in_ready ? [0, 1, 2, 3] : []} color="#e7a83c" /></div>
       </Section>
       <Section title="Counters">
-        <Sig name="k_count" v={`${st.k_count} / ${M.io(snap).kernelWords}`} note="kernel words" /><Sig name="i_count" v={`${st.i_count} / ${M.io(snap).imageWords}`} note="image words" />
+        <Sig name="k_count" v={`${st.k_count} / ${M.io(snap).kernelWords}`} note="kernel words" />{st.i_count !== undefined && <Sig name="i_count" v={`${st.i_count} / ${M.io(snap).imageWords}`} note="image words" />}
         <Sig name="row R, col" v={`${st.row}, ${st.col}`} note="where row R continues" />
       </Section>
       <Section title="Focus: the hold buffer" focus>
@@ -658,7 +736,7 @@ function InputUnit({ snap }: { snap: Snapshot }) {
       <Section title="Outputs to the RAMs (port 0)">
         <Sig name="ia_en" v={g.ia_en} note={g.load_kernel && g.k_wr_en === undefined ? 'channel A, kernel row' : 'channel A, image'} />{g.ia_en ? <Sig name="  bank, addr, mask" v={`${g.ia_bank}, ${g.ia_addr}, ${mask4(g.ia_mask)}`} /> : null}
         <Sig name="ib_en" v={g.ib_en} note="channel B, pending word" />{g.ib_en ? <Sig name="  bank, addr, mask" v={`${g.ib_bank}, ${g.ib_addr}, ${mask4(g.ib_mask)}`} /> : null}
-        {g.k_wr_en !== undefined && <><Sig name="k_wr_en" v={g.k_wr_en} note="kernel area" />{g.k_wr_en ? <Sig name="  bank, addr" v={`${g.k_wr_bank}, ${g.k_wr_addr}`} /> : null}</>}
+        {g.k_wr_en !== undefined && <><Sig name="k_wr_en" v={g.k_wr_en} note="kernel area" />{g.k_wr_en ? <Sig name="  bank, addr" v={g.k_wr_bank !== undefined ? `${g.k_wr_bank}, ${g.k_wr_addr}` : `both, ${192 + g.k_wr_word}`} /> : null}</>}
       </Section>
     </>
   )

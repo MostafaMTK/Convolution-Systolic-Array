@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { findLine, PRESETS } from '../src/data/repo'
 import { caseKey, findCases } from '../src/memory/cases'
 import { byteOf, outWordLoc, pixelLoc, weightLoc } from '../src/memory/layout'
+import { macroOf } from '../src/memory/types'
 import { Engine } from '../src/sim/engine'
 import { makeJob, type Test } from '../src/sim/jobs'
 import { ALL } from './designs'
@@ -39,14 +40,19 @@ for (const { design: ds } of ALL.filter((d) => d.design.MEMORY)) {
         let c = e.acceptCycle[0]
         while (c < e.cycles - 1 && !Array.from(e.at(c).sig.px_rd_en as ArrayLike<number>).some((x) => x)) c++
         const s = e.at(c)
+        let pixels = 0
         for (let R = 0; R < j.N; R++) for (let C = 0; C < j.N; C++) {
-          const L = pixelLoc(R, C)
-          expect(byteOf(s.st.img[L.bank].mem[L.addr], L.byte), `${e.test.name} pixel (${R}, ${C})`).toBe(j.image[R * j.N + C])
+          const L = (M.rows?.pixelLoc ?? pixelLoc)(R, C)
+          // an image ring holds only some rows: those written completely and not yet overwritten
+          if (M.rows && (M.rows.imgRowOf(L.bank, L.addr, s) !== R || !(R < s.st.inp.row || s.st.inp.finished))) continue
+          expect(byteOf(macroOf(M, s, 'img', L.bank).mem[L.addr], L.byte), `${e.test.name} pixel (${R}, ${C})`).toBe(j.image[R * j.N + C])
+          pixels++
         }
-        const kb = M.kernelBase(s, 'compute')
+        expect(pixels).toBeGreaterThan(0)
+        const kb = M.kernelBase(s, 'compute'), kram = M.rows?.kernelRam ?? 'out'
         for (let wi = 0; wi < j.K * j.K; wi++) {
           const L = M.weightLoc ? M.weightLoc(wi, j.K, kb) : weightLoc(wi, kb)
-          expect(byteOf(s.st.out[L.bank].mem[L.addr], L.byte), `${e.test.name} weight ${wi}`).toBe(j.kernel[wi])
+          expect(byteOf(macroOf(M, s, kram, L.bank).mem[L.addr], L.byte), `${e.test.name} weight ${wi}`).toBe(j.kernel[wi])
         }
       }
     })
@@ -57,6 +63,20 @@ for (const { design: ds } of ALL.filter((d) => d.design.MEMORY)) {
         for (let c = 0; c < e.cycles; c++) {
           const s = e.at(c)
           if (!s.sig.os_rd_en) continue
+          if (M.rows) {
+            // row slots: the word read holds pixels 4w..4w+3 of output row r
+            const addr = s.sig.os_rd_addr, r = M.rows.outRowOf(0, addr, s), ji = e.jobAtCycle(c)
+            const jb = e.test.jobs[ji], wo = jb.N - jb.K + 1
+            const got = macroOf(M, s, 'out', 0).mem[addr]
+            for (let b = 0; b < 4; b++) {
+              const col = (addr & 15) * 4 + b
+              if (col >= wo) continue
+              const q = r * wo + col
+              expect(byteOf(got, b), `${e.test.name} pixel (${r}, ${col}) at cycle ${c}`).toBe(byteOf(e.expected[ji][q >> 2], q & 3))
+            }
+            checked++
+            continue
+          }
           const w = s.st.os.next_word
           const L = outWordLoc(w)
           const [ji, wj] = wordOf(e, c, w)
@@ -74,11 +94,11 @@ for (const { design: ds } of ALL.filter((d) => d.design.MEMORY)) {
     it('each write in the traffic changes exactly its masked bytes on the next edge', () => {
       for (const e of engines.slice(0, 3)) {
         for (let c = 0; c < e.cycles - 1; c++) {
-          const writes = M.traffic(e.at(c)).filter((a) => a.kind === 'write').map((a) => ({ ...a, before: (a.ram === 'img' ? e.at(c).st.img : e.at(c).st.out)[a.bank].mem[a.addr] }))
+          const writes = M.traffic(e.at(c)).filter((a) => a.kind === 'write').map((a) => ({ ...a, before: macroOf(M, e.at(c), a.ram, a.bank).mem[a.addr] }))
           if (!writes.length) continue
           const n = e.at(c + 1)
           for (const a of writes) {
-            const after = (a.ram === 'img' ? n.st.img : n.st.out)[a.bank].mem[a.addr]
+            const after = macroOf(M, n, a.ram, a.bank).mem[a.addr]
             for (let b = 0; b < 4; b++) {
               const want = a.mask! & (1 << b) ? byteOf(a.data!, b) : byteOf(a.before, b)
               expect(byteOf(after, b), `${e.test.name} cycle ${c} ${a.who} byte ${b}`).toBe(want)

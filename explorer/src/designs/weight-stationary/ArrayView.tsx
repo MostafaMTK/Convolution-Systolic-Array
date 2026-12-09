@@ -19,6 +19,7 @@ export function ArrayView() {
   const engine = useApp((s) => s.engine)
   const sel = useApp((s) => s.pe)
   const explainOpen = useApp((s) => s.explainOpen)
+  const full = useApp((s) => s.mode === 'full')
   const job = arrayJob(snap, engine)
   const { st, sig } = snap
   const pe = st.pe
@@ -89,10 +90,10 @@ export function ArrayView() {
               <p className="mt-1">{`p_next = ${num(sig.pe_p_in[sel])} + ${pe.w_act[sel]} × ${pe.x_q[sel]} = ${num(sig.pe_p_next[sel])}`}</p>
             </section>
           )}
-          <section className="rounded-lg border border-sub-800 bg-sub-950/85 p-3">
+          {full && <section className="rounded-lg border border-sub-800 bg-sub-950/85 p-3">
             <h3 className="text-[13.5px] font-semibold text-sub-100">How to read it</h3>
             <p>Each box is a PE: its weight (w, orange), the pixel passing through (x) and the partial sum (green when it belongs to a real output pixel). The dark line is the snake the partial sums follow; pixels come from the feeder at the end of each row and run the other way. A pink border is a weight token travelling to its PE.</p>
-          </section>
+          </section>}
         </aside>
       </div>
     </div>

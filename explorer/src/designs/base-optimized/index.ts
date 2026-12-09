@@ -6,6 +6,7 @@ import { hoverPe } from '../base/hovers'
 import type { DesignDef } from '../types'
 import { BLOCKS, LINKS } from './blocks'
 import { WIRING } from './wiring'
+import { MAP } from './memory/map'
 import { LOGIC_DESIGN } from './logic'
 import { GLOSSARY } from './glossary'
 import { comb, newSig, tick } from './model'
@@ -46,6 +47,7 @@ export const baseOptimized: DesignDef<State, Sig> = {
     ({ default: v.makeArrayView(s.arrayStory as unknown as Parameters<typeof v.makeArrayView>[0]) }))),
   arrayTab: 'Systolic array',
   GLOSSARY, meaning, phaseStory, activities, progress, question, TOUR, hoverPe,
+  MEMORY: { View: lazy(() => import('../../views/MemoryView').then((m) => ({ default: m.MemoryView }))), map: MAP },
   WIRING, LOGIC: LOGIC_DESIGN,
   PRESET_NOTES: base.PRESET_NOTES,
 }

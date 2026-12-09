@@ -95,7 +95,7 @@ const WIRING_KEY = 'conv-accel-explorer-wiring'
 function savedWiring(): boolean {
   try { return localStorage.getItem(WIRING_KEY) === '1' } catch { return false }
 }
-const POS_KEY = 'conv-accel-explorer-wiring-pos'
+const POS_KEY = `conv-accel-explorer-wiring-pos${D.id === 'base' ? '' : `:${D.id}`}`
 function savedPos(): Record<string, { dx: number; dy: number }> {
   try { return JSON.parse(localStorage.getItem(POS_KEY) ?? '{}') ?? {} } catch { return {} }
 }

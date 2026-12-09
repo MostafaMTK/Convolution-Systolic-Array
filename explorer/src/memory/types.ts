@@ -10,7 +10,8 @@
 import type { ComponentType, LazyExoticComponent } from 'react'
 import type { Snapshot } from '../sim/engine'
 import type { Case } from './cases'
-import type { Access, Loc, Unit } from './layout'
+import type { Sram } from '../sim/sram'
+import type { Access, Loc, Ram, Unit } from './layout'
 
 /** The job whose output image the view shows, in output-word numbers. */
 export interface OutJob {
@@ -53,6 +54,33 @@ export interface MemoryMap {
   idle?: (unit: Unit, s: Snapshot) => string | undefined
   /** units busy this cycle without a RAM access (the stages after a read) */
   busy?: (s: Snapshot) => Unit[]
+  /** a design whose RAMs hold rows in slots (an image ring, output row slots) instead of base's maps */
+  rows?: RowLayout
+}
+
+/** RAMs organised as row slots: which row a slot holds depends on the cycle. */
+export interface RowLayout {
+  /** the SRAM macro of (ram, bank) in the state */
+  macro: (s: Snapshot, ram: Ram, bank: number) => Sram
+  outBanks: number
+  /** the RAM that holds the kernel */
+  kernelRam: Ram
+  pixelLoc: (R: number, C: number) => Loc
+  /** the image row an image-RAM address holds at s (-1: none, or not image data) */
+  imgRowOf: (bank: number, addr: number, s: Snapshot) => number
+  imgAddrs: (N: number) => number[]
+  imgText: string[]
+  outPixelLoc: (r: number, c: number) => Loc
+  /** the output row an output-RAM address holds at s (-1: none) */
+  outRowOf: (bank: number, addr: number, s: Snapshot) => number
+  outText: string[]
+  /** output rows complete / read by the output side */
+  outProgress: (s: Snapshot) => { ready: number; read: number }
+}
+
+/** The macro of (ram, bank): the design's own, or base's two-bank arrays. */
+export function macroOf(M: MemoryMap, s: Snapshot, ram: Ram, bank: number): Sram {
+  return M.rows ? M.rows.macro(s, ram, bank) : (ram === 'img' ? s.st.img : s.st.out)[bank]
 }
 
 export interface MemoryDesign {

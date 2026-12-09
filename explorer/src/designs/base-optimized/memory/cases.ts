@@ -1,0 +1,87 @@
+// =============================================================================
+// cases.ts - every situation each memory user of the base-optimized design handles
+// =============================================================================
+import { anyOf, loading, type Case } from '../../../memory/cases'
+
+export const CASES: Case[] = [
+  // ---------------------------------------------------------------- input side
+  { unit: 'input', id: 'kernel', title: 'A kernel word goes to both banks',
+    explain: 'While loading the kernel, word k (4 weights) is written to address 192 + k of both image-RAM banks, so a weight read can later use whichever port is free.',
+    code: { file: 'input_side.v', find: 'assign k_wr_en' }, active: (s) => !!s.sig.k_wr_en },
+  { unit: 'input', id: 'full', title: 'An image word lies inside one row',
+    explain: 'The 4 pixels belong to row R: shifted past the bytes already held, they fill a whole word of R\'s ring slot (R mod 24).',
+    code: { file: 'input_side.v', find: 'assign ia_en' }, active: (s) => !!s.sig.ia_en && !s.sig.row_ends },
+  { unit: 'input', id: 'rowend', title: 'A row ends inside the word',
+    explain: 'Only the first bytes complete row R (partial mask). The rest are held: they start row R+1 on a fresh word.',
+    code: { file: 'input_side.v', find: 'wire        row_ends' }, active: (s) => !!s.sig.ia_en && !!s.sig.row_ends },
+  { unit: 'input', id: 'pending', title: 'The pending word is written (channel B)',
+    explain: 'When a row ends with more than 4 bytes to write, the leftover bytes go out on channel B when port 0 of that bank is free.',
+    code: { file: 'input_side.v', find: 'assign ib_en' }, active: (s) => !!s.sig.ib_en,
+    hint: 'a job whose N is not a multiple of 4 (Change job, e.g. N = 17)' },
+  { unit: 'input', id: 'ring', title: 'The ring is full: the next row waits',
+    explain: 'Row R would overwrite row R - 24, which the array still reads: in_ready stays low until the controller frees that row.',
+    code: { file: 'input_side.v', find: 'wire   ring_room' }, active: (s) => !!s.sig.load_image && !s.sig.image_in && !s.sig.ring_room,
+    hint: 'a job with N > 24 (p3, p4, p6)' },
+  { unit: 'input', id: 'busy', title: 'Port 0 is busy: the write waits',
+    explain: 'The feeders (or the weight read) use port 0 of row R\'s bank this cycle; the input side writes only when p0_busy says it is free.',
+    code: { file: 'input_side.v', find: 'assign image_ok' },
+    active: (s) => !!s.sig.load_image && !s.sig.image_in && !!s.sig.ring_room && !!((s.sig.img_p0_busy >> (s.st.inp.row & 1)) & 1) },
+  { unit: 'input', id: 'pushback', title: 'The chip does not take a word',
+    explain: 'in_valid is high but in_ready is low: the host must hold the word.',
+    code: { file: 'input_side.v', find: 'assign in_ready' }, active: (s) => !!s.inp.in_valid && !s.sig.in_ready },
+  { unit: 'input', id: 'hostpause', title: 'The host pauses',
+    explain: 'in_valid is low while the chip is ready: nothing is taken and nothing is written.',
+    code: { file: 'input_side.v', find: 'wire   take ' }, active: (s) => loading(s) && !!s.sig.in_ready && !s.inp.in_valid,
+    hint: 'job p5 (its host pauses)' },
+
+  // ---------------------------------------------------------------- pixel and bottom feeders
+  { unit: 'feeder', id: 'read', title: 'A new word is needed: read it',
+    explain: 'The command\'s pixel is the first of its word (lane 0): the feeder reads its row\'s ring slot, word C/4.',
+    code: { file: 'pixel_feeder.v', find: 'assign rd_en' }, active: (s) => anyOf(s.sig.px_rd_en, (x) => !!x) },
+  { unit: 'feeder', id: 'reuse', title: 'Lanes 1 to 3 come from the word already caught',
+    explain: 'No read: the next pixel is the next byte of word_q.',
+    code: { file: 'pixel_feeder.v', find: 'assign pixel' }, active: (s) => anyOf(s.sig.fd_cmd_shift, (x, f) => !!x && s.sig.fd_lane[f] !== 0) },
+  { unit: 'feeder', id: 'bottom', title: 'The bottom feeder reads row 8 of the window',
+    explain: 'When the window slides down one row, the new bottom row is read by the bottom feeder (one or two words), so the 8 feeders need not read again.',
+    code: { file: 'bottom_feeder.v', find: 'assign rd1_en' }, active: (s) => !!s.sig.bt_rd1_en },
+  { unit: 'feeder', id: 'bottom2', title: 'The bottom feeder uses both ports',
+    explain: 'For K ≥ 5 the bottom row needs two words: word 1 on port 0 and word 0 on port 1, in the same cycle.',
+    code: { file: 'bottom_feeder.v', find: 'assign rd0_en' }, active: (s) => !!s.sig.bt_rd0_en },
+
+  // ---------------------------------------------------------------- weight feeder
+  { unit: 'weight', id: 'p1', title: 'The weight read gets a port 1',
+    explain: 'A port 1 is free (feeders 4..7 and the bottom feeder do not use it on that bank): the kernel word is read there.',
+    code: { file: 'image_ram.v', find: "if      (!p1_rd[0])" }, active: (s) => !!s.sig.wt_gnt && !!s.sig.wt_port && !!s.sig.wt_req },
+  { unit: 'weight', id: 'p0', title: 'Both port 1s are busy: the read takes a port 0',
+    explain: 'Feeders read both banks on port 1, so the weight read takes port 0 of a bank the feeders leave free.',
+    code: { file: 'image_ram.v', find: "else if (!p0_rd[0])" }, active: (s) => !!s.sig.wt_gnt && !s.sig.wt_port },
+  { unit: 'weight', id: 'ahead', title: 'Two words buffered: no read',
+    explain: 'The feeder keeps at most two kernel words ahead; while it has them it does not read.',
+    code: { file: 'weight_feeder.v', find: 'assign wt_req' }, active: (s) => !!s.sig.out_active && !s.sig.wt_req },
+
+  // ---------------------------------------------------------------- output writer
+  { unit: 'writer', id: 'row', title: 'A tile row is written to its row slot',
+    explain: 'Row r of the tile goes to slot r mod 16: its first 4 pixels at (r mod 16)·16 + c0/4 now, the next 4 one cycle later.',
+    code: { file: 'output_writer.v', find: 'assign wr_en' }, active: (s) => !!s.sig.row_valid && !!s.sig.wr_en },
+  { unit: 'writer', id: 'second', title: 'The second word of the row',
+    explain: 'The pending word (pixels 4..7 of the tile row) uses the write port the cycle after.',
+    code: { file: 'output_writer.v', find: 'assign wr_addr' }, active: (s) => !s.sig.row_valid && !!s.sig.wr_en },
+  { unit: 'writer', id: 'edge', title: 'Columns past the image are not written',
+    explain: 'At the right edge of the image only the columns c < Wout are written (the byte mask).',
+    code: { file: 'output_writer.v', find: 'assign wr_mask' }, active: (s) => !!s.sig.row_valid && (s.sig.wr_col_ok & 255) !== 255 && s.sig.wr_col_ok !== 0 },
+
+  // ---------------------------------------------------------------- output side
+  { unit: 'output', id: 'read', title: 'A word of the next row is read',
+    explain: 'The row is complete (rows_read < rows_ready) and there is room: its next word is read from the row slot.',
+    code: { file: 'output_side.v', find: 'wire       can_read' }, active: (s) => !!s.sig.os_rd_en },
+  { unit: 'output', id: 'pack', title: 'Bytes of two rows share a word',
+    explain: 'The previous row ended inside a word: its last bytes are held and this row\'s pixels are shifted in behind them.',
+    code: { file: 'output_side.v', find: 'wire [55:0] combined' }, active: (s) => !!s.st.os.in_flight && s.st.os.h !== 0 },
+  { unit: 'output', id: 'skid', title: 'A word waits in the skid register',
+    explain: 'The host did not take the word in time: the word read next is parked behind the output register, so reads can continue at full speed.',
+    code: { file: 'output_side.v', find: 'head_free = !out_valid' }, active: (s) => !!s.st.os.skid_valid,
+    hint: 'job p5 (its host pauses)' },
+  { unit: 'output', id: 'send', title: 'The host takes a word',
+    explain: 'out_valid and out_ready are both 1: the word on out_data is transferred on this edge.',
+    code: { file: 'output_side.v', find: 'wire       transfer' }, active: (s) => !!s.sig.os_transfer },
+]

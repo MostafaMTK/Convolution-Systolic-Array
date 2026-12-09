@@ -131,7 +131,7 @@ same. The model-vs-trace test drives the model with the trace's own inputs, so i
 | `src/graph/overview.ts` | how a block diagram is drawn |
 | `src/graph/wiring.ts` | the detailed-wiring geometry: pins, ribbons, name tags, layout checks |
 | `src/logic/` | the logic views: RTL reader, code-to-schematic translator, evaluator, symbols, generated layouts (`gen/<id>/`) |
-| `src/memory/` | the memory view (base design): address maps, per-cycle traffic, cases, write history |
+| `src/memory/` | the memory view, shared by the designs: address maps, per-cycle traffic, cases, write history; each design gives its memory map, cases and unit cards in `src/designs/<d>/memory/` |
 | `tools/schematics.ts` | lays out a design's logic views (`npm run schematics -- <id>`) |
 | `src/views/` | block diagram, systolic array, code panel, waveform |
 | `src/ui/` | transport bar, job picker |
