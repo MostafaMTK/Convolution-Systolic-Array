@@ -7,7 +7,8 @@
 // psum the previous chunk left in the psum area of the output RAM, so the
 // additions across chunks are done by the array itself:
 //
-//   stream b (0 = A, 1 = B), output column m  ->  bank b, address 160 + m
+//   stream b (0 = A, 1 = B), output column m  ->  address 128 + 64b + m
+//   (the single output macro, out_ram.v)
 //
 // One psum slot per cycle, commanded by the controller 2 cycles ahead:
 //   cycle t   : command; if it needs the stored psum, read port 1
@@ -26,10 +27,8 @@ module psum_feeder (
 
     // ---- port 1 of the output RAM (highest priority) ---------------------------
     output            rd_en,
-    output            rd_bank,
     output     [7:0]  rd_addr,
-    input      [31:0] dout_bank0,
-    input      [31:0] dout_bank1,
+    input      [31:0] dout,
 
     // ---- snake input ------------------------------------------------------------
     output reg [23:0] p,
@@ -37,10 +36,9 @@ module psum_feeder (
 );
 
     assign rd_en   = cmd_rd;
-    assign rd_bank = cmd_b;
-    assign rd_addr = 8'd160 + {2'd0, cmd_m};
+    assign rd_addr = {1'b1, cmd_b, cmd_m};
 
-    reg d_sw, d_rd, d_b;
+    reg d_sw, d_rd;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -51,8 +49,7 @@ module psum_feeder (
     end
 
     always @(posedge clk) begin
-        d_b <= cmd_b;
-        p   <= d_rd ? (d_b ? dout_bank1[23:0] : dout_bank0[23:0]) : 24'd0;
+        p   <= d_rd ? dout[23:0] : 24'd0;
     end
 
 endmodule

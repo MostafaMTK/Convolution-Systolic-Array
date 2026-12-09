@@ -4,10 +4,10 @@
 // =============================================================================
 //
 // KERNEL  (ceil(K*K/4) words)  -  through the same row realigner (rows of K)
-//   Each kernel row starts on its own word in the kernel area of the output RAM:
-//       weight W[u][v] -> bank u mod 2, address 128 + (u/2)*4 + v/4, byte v mod 4
+//   Each kernel row starts on its own word in the kernel area of the image RAM:
+//       weight W[u][v] -> bank u mod 2, address 224 + (u/2)*4 + v/4, byte v mod 4
 //   so the 8 weights of one row of a kernel chunk are exactly 2 words
-//   (weight_feeder.v). The writes go to the output RAM instead of the image RAM.
+//   (weight_feeder.v).
 //
 // IMAGE  (ceil(N*N/4) words)  -  the ROW REALIGNER
 //   The image arrives packed continuously: pixel p = R*N + C sits in word p/4.
@@ -48,7 +48,10 @@ module input_side (
 
     // ---- what the controller is doing ---------------------------------------
     input             load_kernel,          // state LOAD_KERNEL
-    input             load_image,           // state LOAD_IMAGE
+    input             load_image,           // the image may stream in (COMPUTE)
+    input      [6:0]  free_row,             // rows below this are no longer read
+    input             wt_rd_en,             // the weight feeder reads port 0 ...
+    input             wt_rd_bank,           // ... of this bank in this cycle
 
     // ---- job constants -------------------------------------------------------
     input      [6:0]  n,                    // N
@@ -66,18 +69,25 @@ module input_side (
     //      while load_kernel, to the image RAM while load_image
     output            ia_en,
     output            ia_bank,
-    output     [8:0]  ia_addr,
+    output     [7:0]  ia_addr,
     output     [31:0] ia_data,
     output     [3:0]  ia_mask,
     output            ib_en,
     output            ib_bank,
-    output     [8:0]  ib_addr,
+    output     [7:0]  ib_addr,
     output     [31:0] ib_data,
     output     [3:0]  ib_mask,
 
     // ---- progress ---------------------------------------------------------------
+    // ---- the tail write of the next cycle cannot wait: the weight feeder -----
+    //      keeps off its bank
+    output            pend_busy,
+    output            pend_busy_bank,
+
+    // ---- progress ---------------------------------------------------------------
     output            kernel_done,
-    output            image_done            // all image words in AND written
+    output            image_done,           // all image words in AND written
+    output     [6:0]  rows_done             // image rows 0 .. rows_done-1 are written
 );
 
     // -------------------------------------------------------------------------
@@ -89,7 +99,14 @@ module input_side (
     wire   kernel_in   = (k_count == kernel_words);
     wire   image_in    = (i_count == image_words);
 
-    assign in_ready = (load_kernel && !kernel_in) || (load_image && !image_in);
+    reg  [6:0]  row;                        // R: the row being written (see below)
+    reg  [4:0]  slot;                       // R mod 28: its slot in the ring
+    wire [6:0]  ahead   = row - free_row;
+    wire        ring_ok = (ahead < 7'd28);
+    wire        port_ok = !(wt_rd_en && wt_rd_bank == row[0]);
+
+    assign in_ready = (load_kernel && !kernel_in) ||
+                      (load_image && !image_in && ring_ok && port_ok);
     wire   take     = in_valid && in_ready;             // a word is transferred
     wire   take_k   = take && load_kernel;
     wire   take_i   = take && load_image;
@@ -97,7 +114,6 @@ module input_side (
     // -------------------------------------------------------------------------
     // Image: the row realigner
     // -------------------------------------------------------------------------
-    reg  [6:0]  row;                        // R: the row being written
     reg  [6:0]  col;                        // C: next column of that row
     reg  [23:0] hold;                       // bytes of row R not yet written
     reg         finished;                   // the last row is complete
@@ -117,8 +133,8 @@ module input_side (
     wire [55:0] combined = ({24'd0, in_data} << (8 * held)) | {32'd0, hold};
 
     // where row R, word col/4 lives
-    wire [8:0]  word_addr = load_kernel ? (9'd128 + {4'd0, row[3:1], col[3:2]})
-                                        : ({row[6:1], 4'b0000} + col[6:2]);
+    wire [7:0]  word_addr = load_kernel ? (8'd224 + {3'd0, row[3:1], col[3:2]})
+                                        : {slot[4:1], col[5:2]};
 
     // write A: the first (full or final partial) word of row R
     // K = 2 is the only case where ONE word ends two rows (the whole kernel is
@@ -128,7 +144,7 @@ module input_side (
 
     assign ia_en   = take_r && !finished;
     assign ia_bank = k2 ? 1'b0 : row[0];
-    assign ia_addr = k2 ? 9'd128 : word_addr;
+    assign ia_addr = k2 ? 8'd224 : word_addr;
     assign ia_data = k2 ? in_data : combined[31:0];
     assign ia_mask = k2 ? 4'b0011 :
                      (bytes_now >= 4'd4) ? 4'b1111 :        // full word
@@ -138,24 +154,33 @@ module input_side (
     // write B: the tail of a row (written one cycle later, other bank busy-free)
     reg         pend_en;
     reg         pend_bank;
-    reg  [8:0]  pend_addr;
+    reg  [7:0]  pend_addr;
     reg  [31:0] pend_data;
     reg  [3:0]  pend_mask;
 
     assign ib_en   = k2 || pend_en;
     assign ib_bank = k2 ? 1'b1 : pend_bank;
-    assign ib_addr = k2 ? 9'd128 : pend_addr;
+    assign ib_addr = k2 ? 8'd224 : pend_addr;
     assign ib_data = k2 ? {16'd0, in_data[31:16]} : pend_data;
     assign ib_mask = k2 ? 4'b0011 : pend_mask;
 
     assign kernel_done = kernel_in && !pend_en;
     assign image_done  = image_in  && !pend_en;
 
+    assign pend_busy      = pend_en;
+    assign pend_busy_bank = pend_bank;
+
+    // complete rows: every row below 'row'; one less while the tail of row-1
+    // is still pending; all N rows once the last row is complete
+    assign rows_done = finished ? (pend_en ? n - 7'd1 : n)
+                                : (pend_en ? row - 7'd1 : row);
+
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             k_count  <= 7'd0;
             i_count  <= 11'd0;
             row      <= 7'd0;
+            slot     <= 5'd0;
             col      <= 7'd0;
             finished <= 1'b0;
             pend_en  <= 1'b0;
@@ -164,6 +189,7 @@ module input_side (
             k_count  <= 7'd0;
             i_count  <= 11'd0;
             row      <= 7'd0;
+            slot     <= 5'd0;
             col      <= 7'd0;
             finished <= 1'b0;
             pend_en  <= 1'b0;
@@ -188,8 +214,9 @@ module input_side (
                     finished <= 1'b1;
                 end else begin
                     // row R ends here: the remaining 4-m pixels start row R+1
-                    row <= row + 7'd1;
-                    col <= {4'd0, 3'd4 - m};
+                    row  <= row + 7'd1;
+                    slot <= (slot == 5'd27) ? 5'd0 : slot + 5'd1;
+                    col  <= {4'd0, 3'd4 - m};
                 end
             end
         end

@@ -13,18 +13,24 @@
 //       split  : exit0 A = r,   exit0 B = r+1,  exit1 A = r+2,  exit1 B = r+3
 //
 // NOT FINAL (K > 8, chunks 0..2; exit 1 only): the psum is stored for the
-//   next chunk -> output RAM port 0, bank b, address 160 + m.
+//   next chunk -> output RAM port 0, address 128 + 64b + m.
 //
 // FINAL: rescale (2 cycles) -> one output pixel at stream position
 //   q = row * Wout + m. Pixels of one stream are consecutive in q, so they are
 //   packed into words (byte mask for a partial word):
-//       word q/4 -> bank (q/4) mod 2, address (q/4)/2 mod 128, byte q mod 4
+//       word q/4 -> address (q/4) mod 256 (K <= 8) or mod 128 (K > 8),
+//       byte q mod 4                     (ONE output macro: ws-optimized A4)
 //   A word leaves the packer when its byte 3 is filled or its row ends, into
-//   a 'pending' register; pending words are written as soon as the port-0
-//   channel of their bank is free (one channel per bank). A stream fills a
-//   word at most every 8 cycles, and 4 pending words drain in <= 4 cycles.
-//   A psum write (bank b) has priority; psums and pixels never overlap in
-//   practice (>= 14 empty slots between chunks).
+//   a 'pending' register; pending words share ONE write channel (port 0).
+//   The OLDEST pending word goes first (2-bit age per stream). Worst case:
+//   at a row end in split mode each of the 4 streams can flush twice in 4
+//   cycles (a full word, then a one-pixel tail): 8 words, and a stream's
+//   second flush comes 2 cycles after its first. Oldest-first writes every
+//   first word before its stream flushes again; a stream's next flush after a
+//   row end is >= 14 cycles away. In a row a stream flushes every 8 cycles,
+//   4 words per 8 cycles at most.
+//   A psum write has priority; psums and pixels never overlap in practice
+//   (>= 14 empty slots between chunks, pending words drain in <= 8 cycles).
 //
 // VALID / FINAL (ws-optimized B4: these bits no longer travel in the PEs)
 //   Every segment sends a swap bit one slot ahead of its slot 0. When it leaves
@@ -49,7 +55,7 @@ module output_writer (
     // ---- job constants -------------------------------------------------------
     input             job_accept,           // a new job: restart the segment order
     input             split,                // K <= 4: two half snakes
-    input             big,                  // K > 8: four kernel chunks per row pair
+    input             big,                  // K > 8: four chunks; 128-word output ring
     input      [6:0]  wout,
     input      [9:0]  total_words,
     input      [7:0]  scale,
@@ -61,15 +67,11 @@ module output_writer (
     input             sw_exit,              // swap bit leaving position 63
     input             parity,               // 0: stream A, 1: stream B
 
-    // ---- port 0 of the output RAM: one channel per bank --------------------
-    output            c0_en,                // bank 0
-    output     [7:0]  c0_addr,
-    output     [31:0] c0_data,
-    output     [3:0]  c0_mask,
-    output            c1_en,                // bank 1
-    output     [7:0]  c1_addr,
-    output     [31:0] c1_data,
-    output     [3:0]  c1_mask,
+    // ---- port 0 of the output RAM: one write channel ------------------------
+    output            c_en,
+    output     [7:0]  c_addr,
+    output     [31:0] c_data,
+    output     [3:0]  c_mask,
 
     // ---- how many output words are complete (for the output side) -----------
     output reg [9:0]  words_ready
@@ -189,30 +191,37 @@ module output_writer (
         end
     endgenerate
 
-    // ---- channel arbitration: psum write first, then pending words 0..3 ----
-    wire [3:0] want0 = pnd_v & ~{pnd_w[30], pnd_w[20], pnd_w[10], pnd_w[0]};
-    wire [3:0] want1 = pnd_v &  {pnd_w[30], pnd_w[20], pnd_w[10], pnd_w[0]};
-    wire [1:0] g0 = want0[0] ? 2'd0 : want0[1] ? 2'd1 : want0[2] ? 2'd2 : 2'd3;
-    wire [1:0] g1 = want1[0] ? 2'd0 : want1[1] ? 2'd1 : want1[2] ? 2'd2 : 2'd3;
-    wire       ps0 = ps_wr && !parity;
-    wire       ps1 = ps_wr &&  parity;
-    wire       g0_any = (want0 != 4'd0) && !ps0;
-    wire       g1_any = (want1 != 4'd0) && !ps1;
+    // ---- channel arbitration: psum write first, then the oldest pending word --
+    reg  [7:0] age;                                 // 2 bits per stream, cycles waited
+    wire [1:0] a0 = age[1:0], a1 = age[3:2], a2 = age[5:4], a3 = age[7:6];
+    // the oldest valid stream (ties: lower index)
+    wire [1:0] o01 = (!pnd_v[1] || (pnd_v[0] && a0 >= a1)) ? 2'd0 : 2'd1;
+    wire [1:0] o23 = (!pnd_v[3] || (pnd_v[2] && a2 >= a3)) ? 2'd2 : 2'd3;
+    wire       v01 = pnd_v[0] || pnd_v[1];
+    wire       v23 = pnd_v[2] || pnd_v[3];
+    wire [1:0] ao01 = age[2*o01 +: 2];
+    wire [1:0] ao23 = age[2*o23 +: 2];
+    wire [1:0] gsel   = (!v23 || (v01 && ao01 >= ao23)) ? o01 : o23;
+    wire       g_any = (pnd_v != 4'd0) && !ps_wr;
 
-    assign grant = ({3'd0, g0_any} << g0) | ({3'd0, g1_any} << g1);
+    assign grant = {3'd0, g_any} << gsel;
 
-    wire [7:0] ps_addr = 8'd160 + {2'd0, me};
-    wire [9:0] w0 = pnd_w[10*g0 +: 10];
-    wire [9:0] w1 = pnd_w[10*g1 +: 10];
+    integer a;
+    always @(posedge clk) begin
+        for (a = 0; a < 4; a = a + 1)
+            if (!pnd_v[a] || grant[a])
+                age[2*a +: 2] <= 2'd0;                  // empty, or a new word
+            else if (age[2*a +: 2] != 2'd3)
+                age[2*a +: 2] <= age[2*a +: 2] + 2'd1;
+    end
 
-    assign c0_en   = ps0 || g0_any;
-    assign c0_addr = ps0 ? ps_addr : {1'b0, w0[7:1]};
-    assign c0_data = ps0 ? {8'd0, p1} : pnd_d[32*g0 +: 32];
-    assign c0_mask = ps0 ? 4'b1111 : pnd_m[4*g0 +: 4];
-    assign c1_en   = ps1 || g1_any;
-    assign c1_addr = ps1 ? ps_addr : {1'b0, w1[7:1]};
-    assign c1_data = ps1 ? {8'd0, p1} : pnd_d[32*g1 +: 32];
-    assign c1_mask = ps1 ? 4'b1111 : pnd_m[4*g1 +: 4];
+    wire [7:0] ps_addr = {1'b1, parity, me};
+    wire [9:0] w = pnd_w[10*gsel +: 10];
+
+    assign c_en   = ps_wr || g_any;
+    assign c_addr = ps_wr ? ps_addr : (big ? {1'b0, w[6:0]} : w[7:0]);
+    assign c_data = ps_wr ? {8'd0, p1} : pnd_d[32*gsel +: 32];
+    assign c_mask = ps_wr ? 4'b1111 : pnd_m[4*gsel +: 4];
 
     // ---- words ready: 8 cycles after the last row end of a segment ---------
     wire [9:0] c01  = (cand[9:0]   > cand[19:10]) ? cand[9:0]   : cand[19:10];

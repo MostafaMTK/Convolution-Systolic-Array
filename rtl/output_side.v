@@ -18,8 +18,10 @@
 //   a word leaves every cycle; under back-pressure at most two words wait.
 //
 // SHARING PORT 1
-//   The psum and weight feeders also read port 1 and have priority: if one of
-//   them reads the same bank in this cycle (port_busy), the output side waits.
+//   The psum feeder also reads port 1 and has priority: if it reads in this
+//   cycle (port_busy), the output side waits (the skid slot keeps out_data
+//   steady). K = 16 sends about 600 words in about 11,000 cycles, so this
+//   costs nothing measurable.
 //
 // LAST WORD
 //   The handout wants the unused bytes of the last word to be 0. The buffer
@@ -30,6 +32,7 @@ module output_side (
     input             rst_n,
     input             job_accept,           // clears the per-job counters
     input             active,               // the job is computing or finishing
+    input             big,                  // K > 8: the ring is 128 words (out_ram.v)
 
     // ---- job constants -------------------------------------------------------
     input      [9:0]  total_words,          // ceil(Wout^2 / 4)
@@ -39,12 +42,10 @@ module output_side (
     input      [9:0]  words_ready,
 
     // ---- port 1 of the output RAM --------------------------------------------
-    input      [1:0]  port_busy,            // bank b of port 1 is taken this cycle
+    input             port_busy,            // port 1 is taken this cycle (psum read)
     output            rd_en,
-    output            rd_bank,
     output     [7:0]  rd_addr,
-    input      [31:0] dout_bank0,
-    input      [31:0] dout_bank1,
+    input      [31:0] dout,
 
     // ---- the output stream ----------------------------------------------------
     output reg [31:0] out_data,
@@ -58,13 +59,12 @@ module output_side (
 
     reg  [9:0] next_word;                   // next word to read
     reg        in_flight;                   // a read was started last cycle
-    reg        in_flight_bank;
     reg        in_flight_last;              // it is the job's last word
     reg [31:0] skid_data;                   // second slot: a word that arrived
     reg        skid_valid;                  //   while out_data was still waiting
 
     wire       transfer    = out_valid && out_ready;
-    wire       port_taken  = port_busy[next_word[0]];
+    wire       port_taken  = port_busy;
 
     // words that will occupy the two slots (out_data, skid) at the end of this
     // cycle if no new read starts: at most one more read may be in flight
@@ -74,11 +74,10 @@ module output_side (
     // start a read when: there is a complete word, a slot will be free for it,
     // and the psum / weight feeders leave the bank. One read per cycle at most.
     assign rd_en   = active && (next_word < words_ready) && (occupied < 2'd2) && !port_taken;
-    assign rd_bank = next_word[0];                       // circular buffer: 256 words,
-    assign rd_addr = {1'b0, next_word[7:1]};             //   word w at bank w[0], addr w[7:1]
+    // circular buffer: word w at address w mod 256 (K <= 8) or w mod 128 (K > 8)
+    assign rd_addr = big ? {1'b0, next_word[6:0]} : next_word[7:0];
 
     // the word coming back from the SRAM, with unused bytes cleared if last
-    wire [31:0] dout     = in_flight_bank ? dout_bank1 : dout_bank0;
     wire [31:0] keep     = (!in_flight_last || last_word_bytes == 2'd0) ? 32'hFFFF_FFFF :
                            (last_word_bytes == 2'd1) ? 32'h0000_00FF :
                            (last_word_bytes == 2'd2) ? 32'h0000_FFFF : 32'h00FF_FFFF;
@@ -125,7 +124,6 @@ module output_side (
     // data registers (no reset needed)
     always @(posedge clk) begin
         if (rd_en) begin
-            in_flight_bank <= rd_bank;
             in_flight_last <= (next_word == total_words - 10'd1);
         end
         if (transfer && skid_valid)

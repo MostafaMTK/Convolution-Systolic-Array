@@ -3,11 +3,13 @@
 // controller.v  -  job phases (FSM) + the segment sequencer of the WS array
 // =============================================================================
 //
-// LAYER 1: JOB PHASES (unchanged from the base design)
-//    IDLE --start--> LOAD_KERNEL --> LOAD_IMAGE --> COMPUTE --> FINISH --> DONE
+// LAYER 1: JOB PHASES
+//    IDLE --start--> LOAD_KERNEL --> COMPUTE --> FINISH --> DONE
 //   ready = 1 only in IDLE, done = 1 only in DONE.
-//   Entering LOAD_IMAGE also starts loading kernel chunk 0 into the shadow
-//   weights (weight_feeder.v), while the image streams in.
+//   The image streams in DURING COMPUTE (ws-optimized A3): it goes into a ring
+//   of 28 rows (image_ram.v), and a segment starts only when the rows it reads
+//   are written. Leaving LOAD_KERNEL also starts loading kernel chunk 0 into
+//   the shadow weights (weight_feeder.v).
 //
 // LAYER 2: SEGMENTS
 //   A SEGMENT computes two output rows (r, r+1) with one 8x8 kernel chunk:
@@ -36,9 +38,20 @@
 //   feeder 0 (conv_accel.v), and the second half gets its own valid bits.
 //
 // A segment starts only if:
-//   * the shadow weights of its chunk are loaded (weight feeder idle), and
-//   * for a final segment: the circular output buffer (1024 pixels) has room
-//     for both rows:  min((r+2)*Wout, Wout^2) <= pixels already sent + 1024.
+//   * the shadow weights of its chunk are loaded (weight feeder idle),
+//   * every image row it reads is written: rows r+u0 .. r+u0+8 (split mode:
+//     r .. r+6), as far as they exist (rows_done), and
+//   * for a final segment: the circular output buffer has room for its rows:
+//     min((r+r_step)*Wout, Wout^2) <= pixels already sent + 1024
+//     (512 for K > 8: the output macro then also holds the psums, out_ram.v).
+//
+// FREE ROWS (for the image ring)
+//   A segment decided at X has its pixel feeders reading until about
+//   X + 57 + L (feeder 7 starts 56 cycles after feeder 0). Decisions are at
+//   least L apart, so only the last ceil(57/L)+1 decided segments can still
+//   read. The oldest of them gives free_row = its first output row r; all rows
+//   it and the newer ones read are >= r. (A margin is kept: 1 older segment
+//   for L >= 72, 2 for L >= 40, else 3.)
 // =============================================================================
 module controller (
     input             clk,
@@ -72,7 +85,9 @@ module controller (
 
     // ---- progress from the other blocks ------------------------------------------
     input             kernel_done,
-    input             image_done,
+    input      [6:0]  rows_done,            // image rows 0 .. rows_done-1 are written
+    output reg [6:0]  free_row,             // rows below this are no longer read
+    output            init,                 // writer counters: job start, settling
     input      [9:0]  words_sent,
     input             all_sent,
 
@@ -103,7 +118,6 @@ module controller (
     // =========================================================================
     localparam S_IDLE        = 3'd0,
                S_LOAD_KERNEL = 3'd1,
-               S_LOAD_IMAGE  = 3'd2,
                S_COMPUTE     = 3'd3,
                S_FINISH      = 3'd4,
                S_DONE        = 3'd5;
@@ -113,7 +127,7 @@ module controller (
 
     assign job_accept  = (state == S_IDLE) && ready && start;
     assign load_kernel = (state == S_LOAD_KERNEL);
-    assign load_image  = (state == S_LOAD_IMAGE);
+    assign load_image  = (state == S_COMPUTE);
     assign out_active  = (state == S_COMPUTE) || (state == S_FINISH);
     assign done        = (state == S_DONE);
 
@@ -121,8 +135,7 @@ module controller (
         next_state = state;
         case (state)
             S_IDLE:        if (job_accept)  next_state = S_LOAD_KERNEL;
-            S_LOAD_KERNEL: if (kernel_done) next_state = S_LOAD_IMAGE;
-            S_LOAD_IMAGE:  if (image_done)  next_state = S_COMPUTE;
+            S_LOAD_KERNEL: if (kernel_done) next_state = S_COMPUTE;
             S_COMPUTE:     if (seq_done)    next_state = S_FINISH;
             S_FINISH:      if (all_sent)    next_state = S_DONE;
             S_DONE:                         next_state = S_IDLE;
@@ -209,7 +222,7 @@ module controller (
     reg  [12:0] pair_end;
     wire [12:0] band_step = split ? {4'd0, wout, 2'b00} : {5'd0, wout, 1'b0};  // r_step * Wout
     wire [12:0] band_end = (pair_end > {1'b0, out_pixels}) ? {1'b0, out_pixels} : pair_end;
-    wire [12:0] room_end = {1'b0, words_sent, 2'b00} + 13'd1024;
+    wire [12:0] room_end = {1'b0, words_sent, 2'b00} + (big ? 13'd512 : 13'd1024);
     wire        room_ok  = (band_end <= room_end);
 
     wire cur_open = cur_valid && (j < seg_len - 8'd17);    // too early for the next one
@@ -221,8 +234,34 @@ module controller (
     // the swap at X + 19 + s - 32).
     reg  [5:0] wl_quiet;                    // cycles since the weight feeder went idle
     wire       wl_ok = !wl_busy && !wl_start && (!split || wl_quiet >= 6'd40);
+    // the image rows of the next segment are written
+    wire [7:0] rows_need = {1'b0, nx_r} + ((big && nx_ci[1]) ? 8'd8 : 8'd0) +
+                           (split ? 8'd7 : 8'd9);
+    wire [7:0] rows_cap  = (rows_need > {1'b0, n}) ? {1'b0, n} : rows_need;
+    wire       rows_ok   = ({1'b0, rows_done} >= rows_cap);
+
     wire decide   = (state == S_COMPUTE) && !pending && !cur_open && (phase == 3'd0) &&
-                    seg_left && wl_ok && (!nx_final || room_ok);
+                    seg_left && wl_ok && rows_ok && (!nx_final || room_ok);
+
+    // ---- free rows: first row of the oldest segment that may still read ----
+    reg  [27:0] hist;                       // first rows of the last 4 decisions
+    always @(posedge clk) begin
+        if (job_accept)
+            hist <= 28'd0;
+        else if (decide)
+            hist <= {hist[20:0], nx_r};
+        free_row <= (seg_len >= 8'd72) ? hist[13:7] :
+                    (seg_len >= 8'd40) ? hist[20:14] : hist[27:21];
+    end
+
+    // ---- writer counters settle: LOAD_KERNEL and a few cycles after accept ----
+    reg  [2:0] settle;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)          settle <= 3'd0;
+        else if (job_accept) settle <= 3'd6;
+        else if (settle != 3'd0) settle <= settle - 3'd1;
+    end
+    assign init = load_kernel || (settle != 3'd0);
 
     assign seq_done = !seg_left && !pending && (!cur_valid || j >= seg_len);
 

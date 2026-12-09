@@ -10,9 +10,9 @@
 //            the kernel: array row i holds kernel row i mod 4.
 //   PE at snake position s = 8i + p needs W[u0+i][v0+p] (0 outside the kernel).
 //
-// THE KERNEL IN THE OUTPUT RAM (written row-aligned by input_side.v)
+// THE KERNEL IN THE IMAGE RAM (written row-aligned by input_side.v; A4)
 //   kernel row u, word j (weights 4j..4j+3):  bank u mod 2,
-//   address 128 + (u/2)*4 + j.   So the 8 weights of chunk row i are exactly
+//   address 224 + (u/2)*4 + j.   So the 8 weights of chunk row i are exactly
 //   2 words: j = v0/4 and v0/4 + 1.
 //
 // TOKENS
@@ -23,10 +23,12 @@
 //   (pe.v), so PE s keeps token s. No tag travels (ws-optimized B2).
 //
 // PIPELINE
-//   Reads go through port 1 of the output RAM; the psum reads have priority
-//   (psum_rd_*), so a read waits for a free cycle of its bank. A 2-word
-//   buffer keeps the tokens flowing at one per cycle.
-//   Read in cycle t -> data in t+1 -> into the buffer at the end of t+1.
+//   Reads go through port 0 of the image RAM, which the input side also
+//   writes while the image streams in. A row-tail write ('pend', which cannot
+//   wait) has priority: the read waits for a free cycle of its bank. Any other
+//   image word waits for the read instead (input_side.v).
+//   Read in cycle t -> data in t+1 -> registered next to the macro at the end
+//   of t+1 (image_ram.v) -> into the 2-word buffer at the end of t+2.
 // =============================================================================
 module weight_feeder (
     input             clk,
@@ -39,14 +41,13 @@ module weight_feeder (
     input      [1:0]  ci,                   // chunk index
     output            busy,                 // tokens still to come
 
-    // ---- port 1 of the output RAM -----------------------------------------------
-    input             psum_rd_en,           // the psum feeder reads this cycle ...
-    input             psum_rd_bank,         // ... from this bank (priority)
+    // ---- port 0 of the image RAM -------------------------------------------------
+    input             wr_busy,              // the input side writes a row tail ...
+    input             wr_busy_bank,         // ... into this bank (priority)
     output            rd_en,
     output            rd_bank,
     output     [7:0]  rd_addr,
-    input      [31:0] dout_bank0,
-    input      [31:0] dout_bank1,
+    input      [31:0] dout,                 // registered: the read of 2 cycles ago
 
     // ---- weight token for the snake entry ----------------------------------
     output reg [7:0]  tok_w,
@@ -59,33 +60,32 @@ module weight_feeder (
     reg  [1:0]  lane;
     reg  [1:0]  cnt;                        // words in the buffer
     reg  [31:0] b0, b1;                     // b0 = head
-    reg         s1_v;
-    reg  [3:0]  s1_n;
+    reg         s1_v, s2_v;
+    reg  [3:0]  s1_n, s2_n;
 
     // ---- read request --------------------------------------------------------
     wire [3:0] rd_u  = u0 + {1'b0, rd_n[3] & ~split, rd_n[2:1]};
     wire [1:0] rd_j  = v0w + {1'b0, rd_n[0]};
-    wire       want  = !rd_n[4] && ({1'b0, cnt} + {2'd0, s1_v} < 3'd2);
+    wire       want  = !rd_n[4] && ({1'b0, cnt} + {2'd0, s1_v} + {2'd0, s2_v} < 3'd2);
 
     assign rd_bank = rd_u[0];
-    assign rd_addr = 8'd128 + {3'd0, rd_u[3:1], rd_j};
-    assign rd_en   = want && !(psum_rd_en && psum_rd_bank == rd_u[0]);
+    assign rd_addr = 8'd224 + {3'd0, rd_u[3:1], rd_j};
+    assign rd_en   = want && !(wr_busy && wr_busy_bank == rd_u[0]);
 
-    // ---- the word read last cycle, weights outside the kernel set to 0 ----
-    wire [3:0]  s1_u = u0 + {1'b0, s1_n[3] & ~split, s1_n[2:1]};
-    wire [31:0] dout = s1_u[0] ? dout_bank1 : dout_bank0;
-    wire [4:0]  s1_v0 = {v0w, 2'b00} + {2'd0, s1_n[0], 2'b00};   // column of lane 0
+    // ---- the word read 2 cycles ago, weights outside the kernel set to 0 ----
+    wire [3:0]  s2_u = u0 + {1'b0, s2_n[3] & ~split, s2_n[2:1]};
+    wire [4:0]  s2_v0 = {v0w, 2'b00} + {2'd0, s2_n[0], 2'b00};   // column of lane 0
     reg  [31:0] masked;
     integer l;
     always @* begin
         for (l = 0; l < 4; l = l + 1)
-            masked[8*l +: 8] = ({1'b0, s1_u} < k && s1_v0 + l < k) ? dout[8*l +: 8] : 8'd0;
+            masked[8*l +: 8] = ({1'b0, s2_u} < k && s2_v0 + l < k) ? dout[8*l +: 8] : 8'd0;
     end
 
-    wire push = s1_v;
+    wire push = s2_v;
     wire pop  = (cnt != 2'd0) && (lane == 2'd3);
 
-    assign busy = !rd_n[4] || s1_v || (cnt != 2'd0);
+    assign busy = !rd_n[4] || s1_v || s2_v || (cnt != 2'd0);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -93,15 +93,18 @@ module weight_feeder (
             lane  <= 2'd0;
             cnt   <= 2'd0;
             s1_v  <= 1'b0;
+            s2_v  <= 1'b0;
             tok_v <= 1'b0;
         end else if (start) begin
             rd_n  <= 5'd0;
             lane  <= 2'd0;
             cnt   <= 2'd0;
             s1_v  <= 1'b0;
+            s2_v  <= 1'b0;
             tok_v <= 1'b0;
         end else begin
             s1_v <= rd_en;
+            s2_v <= s1_v;
             if (rd_en) rd_n <= rd_n + 5'd1;
             cnt <= cnt + {1'b0, push} - {1'b0, pop};
             tok_v <= (cnt != 2'd0);
@@ -116,6 +119,7 @@ module weight_feeder (
             v0w <= {ci[0], 1'b0};
         end
         s1_n <= rd_n[3:0];
+        s2_n <= s1_n;
 
         // token out
         tok_w   <= b0[8*lane +: 8];

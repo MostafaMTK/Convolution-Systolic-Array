@@ -40,8 +40,9 @@
 //   RAM: rows R_A and R_A + 1 are in different banks, and different feeders
 //   own different phases, so each bank gets at most one read per cycle.
 //
-// THE SRAM (same as the base design)
-//   pixel (R, C) -> bank R mod 2, address (R/2)*16 + C/4, byte C mod 4.
+// THE SRAM (image ring of 28 rows, ws-optimized A3; image_ram.v)
+//   pixel (R, C) -> bank R mod 2, address (S/2)*16 + C/4, byte C mod 4,
+//   S = R mod 28. Rows R < 84 here (R <= r + u0 + 8 <= 79).
 //   Read in cycle t, data valid in t+1 and registered in image_ram.v at the
 //   end of t+1, caught in nxt at the end of t+2 (still before lane 0 is due:
 //   reads happen at tc <= 8w'+6+b, lane 0 of word w' leaves at 8w'+9+b;
@@ -74,10 +75,10 @@ module pixel_feeder #(
     // ---- read requests to the image RAM (port 1): stream B, stream A --------
     output            rdb_en,
     output            rdb_bank,
-    output     [8:0]  rdb_addr,
+    output     [7:0]  rdb_addr,
     output            rda_en,               // head only
     output            rda_bank,
-    output     [8:0]  rda_addr,
+    output     [7:0]  rda_addr,
     input      [31:0] dout_bank0,
     input      [31:0] dout_bank1,
 
@@ -123,12 +124,24 @@ module pixel_feeder #(
     wire [6:0] row_b   = row_a + 7'd1;                   // R_B
     wire [5:0] word    = {4'd0, v0w_q} + {1'b0, tc[7:3]}; // word of the row (unwrapped)
 
+    // ring slot: R mod 28 (R < 84)
+    function [4:0] slot_of;
+        input [6:0] r;
+        begin
+            if (r >= 7'd56)      slot_of = r - 7'd56;
+            else if (r >= 7'd28) slot_of = r - 7'd28;
+            else                 slot_of = r[4:0];
+        end
+    endfunction
+    wire [4:0] slot_a = slot_of(row_a);
+    wire [4:0] slot_b = slot_of(row_b);
+
     assign rdb_en   = rd;
     assign rdb_bank = row_b[0];
-    assign rdb_addr = {row_b[5:1], word[3:0]};
+    assign rdb_addr = {slot_b[4:1], word[3:0]};
     assign rda_en   = rd && head;
     assign rda_bank = row_a[0];
-    assign rda_addr = {row_a[5:1], word[3:0]};
+    assign rda_addr = {slot_a[4:1], word[3:0]};
 
     reg        s1_read, s2_read;
     reg        s1_bnk, s2_bnk;                   // bank of R_B (R_A is in the other)
