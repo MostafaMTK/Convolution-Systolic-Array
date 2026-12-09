@@ -1,6 +1,7 @@
 // Small parts shared by the Optimizations tab's demos: a frame player (play, step, scrub),
 // labelled sliders and toggles, colours and an SVG frame that scales to its box.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ZoomSvg } from '../ui/ZoomSvg'
 
 export const C = {
   fill: '#e7a83c', mac: '#5fcf8c', pad: '#4a5488', idle: '#1b2147', edge: '#2b3566', text: '#dfe6ff', dim: '#8fa0d8',
@@ -69,13 +70,14 @@ export function Toggle({ options, value, onChange }: { options: { id: string; la
   )
 }
 
-/** An SVG drawing that keeps its aspect ratio and fills the width. */
+/** An SVG drawing that fills the width at its aspect ratio; wheel zooms, drag pans, like the other views. */
 export function Fig({ w, h, children, label, maxH = 420 }: { w: number; h: number; children: ReactNode; label: string; maxH?: number }) {
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full" style={{ maxHeight: maxH }} role="img" aria-label={label}
-      fontFamily="IBM Plex Mono, monospace">
-      {children}
-    </svg>
+    <div className="relative w-full overflow-hidden rounded-md" style={{ aspectRatio: `${w} / ${h}`, maxHeight: maxH }} role="img" aria-label={label}>
+      <ZoomSvg box={{ x: 0, y: 0, w, h }} onBackground={() => {}} maxIn={5}>
+        <g fontFamily="IBM Plex Mono, monospace">{children}</g>
+      </ZoomSvg>
+    </div>
   )
 }
 

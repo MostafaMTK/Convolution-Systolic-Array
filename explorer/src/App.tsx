@@ -87,7 +87,7 @@ function DesignPicker() {
   return (
     <label className="flex items-center gap-2 text-[12.5px] text-sub-400" title={D.about}>
       Design
-      <select value={D.id} onChange={(e) => switchDesign(e.target.value)} aria-label="RTL design (its dataflow)"
+      <select value={D.id} onChange={(e) => switchDesign(e.target.value, useApp.getState().view)} aria-label="RTL design (its dataflow)"
         className="rounded-md border border-sub-700 bg-sub-900 px-2 py-1.5 text-[13px] font-medium text-sub-100 hover:border-sub-400">
         {DESIGNS.map((d) => <option key={d.id} value={d.id} title={`${d.name} design`}>{d.dataflow}</option>)}
       </select>

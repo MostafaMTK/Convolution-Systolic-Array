@@ -3,7 +3,7 @@ import { Engine, type Snapshot } from './sim/engine'
 import type { Test } from './sim/jobs'
 import { PRESETS } from './data/repo'
 import type { Hover } from './explain/types'
-import { D } from './designs/active'
+import { D, VIEW_KEY } from './designs/active'
 
 export type View = 'overview' | 'array' | 'logic' | 'memory' | 'optim'
 /** the memory user shown in the memory view */
@@ -107,6 +107,16 @@ const wide = typeof window === 'undefined' || window.innerWidth >= 1100
 // what Full mode had open, restored when coming back from Simple
 let fullPanels = { explainOpen: wide, waveOpen: true, follow: false }
 
+/** The tab to open on: the one open when the user switched designs, if this design has it. */
+function startView(): View {
+  try {
+    const v = localStorage.getItem(VIEW_KEY)
+    localStorage.removeItem(VIEW_KEY)
+    if (v === 'array' || v === 'optim' || (v === 'memory' && D.MEMORY)) return v
+  } catch { /* no storage */ }
+  return 'overview'
+}
+
 const initial = PRESETS.find((t) => t.name === 'p1') ?? PRESETS[0]
 const initialEngine = new Engine(initial, D)
 
@@ -118,7 +128,7 @@ export const useApp = create<AppState>((set, get) => ({
   cycle: firstInteresting(initialEngine),
   playing: false,
   speed: 8,
-  view: 'overview',
+  view: typeof window === 'undefined' ? 'overview' : startView(),
   selected: null,
   code: null,
   pe: null,

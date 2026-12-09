@@ -30,7 +30,10 @@ function pick(): DesignDef {
 export const D: DesignDef = pick()
 
 /** Shows another design: the address gets #<id> (and loses ?design=), then the page reloads. */
-export function switchDesign(id: string): void {
+/** The tab open when the design was switched, for the next design to open on (read once). */
+export const VIEW_KEY = 'conv-accel-explorer-switch-view'
+export function switchDesign(id: string, view?: string): void {
+  try { if (view) localStorage.setItem(VIEW_KEY, view) } catch { /* opens on the block diagram */ }
   const u = new URL(globalThis.location.href)
   u.searchParams.delete('design')
   u.hash = id
