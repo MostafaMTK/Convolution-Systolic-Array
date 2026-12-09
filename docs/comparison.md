@@ -1,9 +1,10 @@
-# Design comparison: base, pipeline, weight-stationary, base-optimized
+# Design comparison: base, pipeline, weight-stationary, base-optimized, ws-optimized
 
 All four designs use the same flow config: sky130A, LibreLane 3.0.14, CLOCK_PERIOD 25 ns, die 2300 × 1700 µm,
 the same densities and the same GRT, hold and DRC settings. Only `VERILOG_FILES` and the `MACROS` block differ,
 following each design's memories. Every number comes from each branch's `final/metrics.json` and from
-gate-level simulation of the final netlist on GitHub Actions.
+gate-level simulation of the final netlist on GitHub Actions. ws-optimized ran the same flow locally, at the
+user's request: the same LibreLane 3.0.14 and PDK hash, in the Ubuntu-VLSI WSL distro (`docs/ws_optimized.md` on the `ws-optimized` branch).
 
 Reference workload (`tests/ref`): N=64 K=3, then N=64 K=16, back to back. This is the test the handout
 uses for Time.
@@ -14,22 +15,27 @@ uses for Time.
 - Area = stdcell area + macro area.
 - Energy = power__total × Time.
 
-| | base | pipeline | weight-stationary | base-optimized |
-|---|---|---|---|---|
-| Flow run | conv-accel 46452158099 | 47983741337 | 48029821997 | 48106498827, then a local rerun with the antenna fix ⁴ |
-| Cycles K=3 / K=16 | 3543 / 19956 | 3543 / 21316 ¹ | 3441 / 12400 | **2063** / 13699 |
-| Ref cycles (sum) | 23,499 | 24,859 ¹ | 15,841 | **15,762** |
-| Batch cycles (first accept → last done) | 23,500 | 22,347 | not logged | 15,763 |
-| tt setup WS @ 25 ns | +8.27 | +8.93 | +8.21 | +8.05 |
-| Effective period (ns) | 16.73 | **16.07** | 16.79 | 16.95 |
-| **Time (ms)** | 0.393 | 0.400 ¹ | **0.266** | 0.267 |
-| Stdcell area (mm²) | 0.693 | 0.705 | **0.657** | 0.695 |
-| Macro area (mm²) | 0.951 | 0.951 | 0.951 | **0.572** |
-| **Area (mm²)** | 1.643 | 1.656 | 1.608 | **1.267** |
-| Power (mW) | 26.58 | 27.44 | 31.31 | **20.58** |
-| **Energy (µJ)** | 10.45 | 10.96 | 8.33 | **5.50** |
-| Flip-flops | 4,725 | 4,915 | 6,531 | **3,943** |
-| SRAM (≤ 8 KB) | 6 KB (2×2 + 2×1) | 6 KB | 6 KB | **3 KB (3×1)** |
+| | base | pipeline | weight-stationary | base-optimized | ws-optimized |
+|---|---|---|---|---|---|
+| Flow run | conv-accel 46452158099 | 47983741337 | 48029821997 | 48106498827, then a local rerun with the antenna fix ⁴ | local, ecddbd2 ⁵ |
+| Cycles K=3 / K=16 | 3543 / 19956 | 3543 / 21316 ¹ | 3441 / 12400 | **2063** / 13699 | 2507 / **11514** |
+| Ref cycles (sum) | 23,499 | 24,859 ¹ | 15,841 | 15,762 | **14,021** |
+| Batch cycles (first accept → last done) | 23,500 | 22,347 | not logged | 15,763 | not logged |
+| tt setup WS @ 25 ns | +8.27 | +8.93 | +8.21 | +8.05 | **+9.90** |
+| Effective period (ns) | 16.73 | 16.07 | 16.79 | 16.95 | **15.10** |
+| **Time (ms)** | 0.393 | 0.400 ¹ | 0.266 | 0.267 | **0.212** |
+| Stdcell area (mm²) | 0.693 | 0.705 | 0.657 | 0.695 | **0.635** |
+| Macro area (mm²) | 0.951 | 0.951 | 0.951 | **0.572** | **0.572** |
+| **Area (mm²)** | 1.643 | 1.656 | 1.608 | 1.267 | **1.208** |
+| Power (mW) | 26.58 | 27.44 | 31.31 | **20.58** | 40.60 |
+| **Energy (µJ)** | 10.45 | 10.96 | 8.33 | **5.50** | 8.59 |
+| Flip-flops | 4,725 | 4,915 | 6,531 | **3,943** | 6,046 |
+| SRAM (≤ 8 KB) | 6 KB (2×2 + 2×1) | 6 KB | 6 KB | **3 KB (3×1)** | **3 KB (3×1)** |
+
+⁵ ws-optimized ran locally with LibreLane 3.0.14 and the same PDK hash, the flow.yml arguments without
+`--dockerized`, 71 min. GLS of its netlist passes public 6/6, team 11/11 (8 existing + 3 new risk tests) and
+ref 1/1. Its 40.6 mW mostly comes from 4,826 hold delay cells on the snake's register-to-register shifts
+(`docs/ws_optimized.md` on `ws-optimized`, section 2).
 
 ⁴ The GitHub run 48106498827 left 1 antenna violation (net7841, met2, ratio 1.05). The fix only raises the
 antenna repair settings in config.json: margins 10 → 20 %, router repair iterations 3 → 10. The RTL is
@@ -44,35 +50,40 @@ Batch time is 22,347 × 16.07 ns = 0.359 ms.
 
 ### Flow cleanliness and GLS
 
-| Check | base | pipeline | weight-stationary | base-optimized |
-|---|---|---|---|---|
-| LVS errors | 0 | 0 | 0 | 0 |
-| Antenna violating nets | 0 | 0 | 0 | 0 ⁴ |
-| Route DRC | 0 | 0 | 0 | 0 |
-| DRC outside the SRAM macros | 0 | 0 | 0 | 0 |
-| tt setup / hold violations | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
-| GLS: public + team + ref | not rerun ³ | PASS | PASS | PASS |
+| Check | base | pipeline | weight-stationary | base-optimized | ws-optimized |
+|---|---|---|---|---|---|
+| LVS errors | 0 | 0 | 0 | 0 | 0 |
+| Antenna violating nets | 0 | 0 | 0 | 0 ⁴ | 0 |
+| Route DRC | 0 | 0 | 0 | 0 | 0 |
+| DRC outside the SRAM macros | 0 | 0 | 0 | 0 | 0 |
+| tt setup / hold violations | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| GLS: public + team + ref | not rerun ³ | PASS | PASS | PASS | PASS (18/18) |
 
 The Magic DRC count is in the millions on every branch. It comes from inside the PDK SRAM macros, which is why
 `scripts/drc_outside_macros.py` checks outside them.
 
 ³ The base numbers come from the earlier run on the conv-accel repo, before the team tests and the reference test existed.
 
-## PPA marks (relative to the best of these four)
+## PPA marks (relative to the best of these five)
 
 Each axis scores 1 within 1.25× of the best, 0.75 within 2×, 0.5 within 4×, and 0.25 beyond that.
 PPA = 1 + the sum of the three axes.
 
 | | Time ×best | Area ×best | Energy ×best | Marks T / A / E | **PPA** |
 |---|---|---|---|---|---|
-| base | 1.48 | 1.30 | 1.91 | 0.75 / 0.75 / 0.75 | 3.25 |
-| pipeline | 1.50 | 1.31 | 2.00 | 0.75 / 0.75 / 0.75 ² | 3.25 (+ bonus) |
-| weight-stationary | **1.00** | 1.27 | 1.52 | 1 / 0.75 / 0.75 | 3.50 |
-| base-optimized | 1.005 | **1.00** | **1.00** | 1 / 1 / 1 | **4.00** |
+| base | 1.86 | 1.36 | 1.90 | 0.75 / 0.75 / 0.75 | 3.25 |
+| pipeline | 1.89 | 1.37 | 1.99 | 0.75 / 0.75 / 0.75 ² | 3.25 (+ bonus) |
+| weight-stationary | 1.26 | 1.33 | 1.52 | 0.75 / 0.75 / 0.75 | 3.25 |
+| base-optimized | 1.26 | 1.05 | **1.00** | 0.75 / 1 / 1 | **3.75** |
+| ws-optimized | **1.00** | **1.00** | 1.56 | 1 / 1 / 0.75 | **3.75** |
+
+With ws-optimized in the set it sets the best time and area. That moves weight-stationary (1.256×) and
+base-optimized (1.261×) just past the 1.25× time edge. Against these five, base-optimized and ws-optimized tie
+at 3.75. Time × area × energy: base-optimized 1.861, ws-optimized 2.197 ms·mm²·µJ (+18 %).
 
 ² The pipeline's energy sits exactly at the 2× edge.
 
-The real grade compares against the best design in the class, not against these four. The ratios still show
+The real grade compares against the best design in the class, not against these five. The ratios still show
 the order: base-optimized leads on area and energy and is within 0.5% of weight-stationary on time.
 
 ## Trade-offs
@@ -133,10 +144,24 @@ drains at 1 word per cycle, so on the reference workload a bigger ring could sav
 0.19 mm² and about 1.5 mW for each extra 1 KB macro (+15% area). That would drop base-optimized's area mark
 unless it saved more than 15% of the time.
 
+**ws-optimized (weight-stationary, optimized).**
+- Built: A1, A2, A3, A4, B2, B3 and B4 of the handoff. B1 (zero-bubble segments) cannot work, because the
+  pixel input of each row is busy every cycle. Steps and numbers are in `docs/ws_optimized.md` on the `ws-optimized` branch.
+- Cycles drop to 14,021 (−11 % against base-optimized): K=16 runs at 112-cycle segments with all 64 PEs used.
+  K=3 stays at 2,507 because split mode tops out at 2 outputs per cycle.
+- It has the same 3 KB of SRAM in 3 macros as base-optimized, and slightly less stdcell area.
+- It keeps 6,046 flops (59 per PE) and needs 4,826 hold delay cells, so power is 40.6 mW, twice
+  base-optimized's. Energy is 1.56× base-optimized's.
+
 ## Recommendation
 
-- **Submit base-optimized** as the main design: best on area and energy, within 0.5% of the best time, and
-  3 KB of SRAM, well under 8 KB. Its flow is clean after the antenna fix.
+- **Submit base-optimized** as the main design.
+  - It ties ws-optimized on PPA marks (3.75), with an 18 % lower time × area × energy and half the power.
+  - Its lost time mark misses the 1.25× edge by 0.9 %; ws-optimized's lost energy mark misses it by 25 %.
+  - 3 KB of SRAM, well under 8 KB, and its flow is clean after the antenna fix.
+  - Side-by-side decision and risk notes: `docs/ws_optimized.md` section 5 (`ws-optimized` branch).
+- **Possible gain for both:** hold is repaired at every corner, though only tt is graded. A run with hold repair
+  limited to tt, on both designs, would show how much of ws-optimized's power gap is hold buffering.
 - For the **bonus**, the pipeline branch already shows overlapped jobs with a clean flow. Porting its job
   overlap (second kernel slot, per-job config copies, output job queue) onto base-optimized would combine both.
   The base-optimized image ring and its overlapped loading make the porting simpler than it was for base.
