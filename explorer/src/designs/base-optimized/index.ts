@@ -21,6 +21,7 @@ import { detector, JUMPS, TRACES } from './traces'
 export const baseOptimized: DesignDef<State, Sig> = {
   id: 'base-optimized',
   name: 'Base optimized',
+  dataflow: 'Output Stationary Optimized',
   tagline: 'The base 8 × 8 array, much faster: compute while loading, shadow pixels, drain through acc, a word out every cycle',
   about: 'Same output-stationary array as the base. The image streams into a 24-row ring while the array computes; each PE has a shadow pixel so kernel rows 1..K-1 need no refill; sums drain out through acc; the output side packs and sends a word every cycle. 3 KB of SRAM.',
   newState, newSig, cloneState, comb, tick,

@@ -20,6 +20,7 @@ import { detector, JUMPS, TRACES } from './traces'
 export const base: DesignDef<State, Sig> = {
   id: 'base',
   name: 'Base',
+  dataflow: 'Output Stationary',
   tagline: 'An 8 × 8 output-stationary systolic convolution accelerator on sky130, running its real RTL cycle by cycle',
   about: 'The first design. Each PE keeps one output pixel of an 8 × 8 tile; pixels move left, weight tokens move down, finished sums move up. One job at a time; the image is loaded whole before computing. 6 KB of SRAM.',
   newState, newSig, cloneState, comb, tick,

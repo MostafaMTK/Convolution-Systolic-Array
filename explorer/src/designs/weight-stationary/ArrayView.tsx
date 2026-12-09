@@ -1,6 +1,7 @@
 // The weight-stationary array: 64 PEs on a snake. Psums run along the snake (row 0 from right to
 // left, row 1 from left to right, ...); pixels enter each row at its far end and run the other way.
 import { useApp, useSnap } from '../../store'
+import { ZoomSvg } from '../../ui/ZoomSvg'
 import { num } from '../../ui/format'
 import { unPosTag } from '../base/tags'
 import { arrayJob } from '../jobOf'
@@ -36,7 +37,8 @@ export function ArrayView() {
         </div>
       )}
       <div className="flex flex-wrap gap-4">
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-[min(72vh,760px)] min-w-[420px] flex-1" role="img" aria-label="The weight-stationary array at the current cycle">
+        <div className="relative h-[min(72vh,760px)] min-w-[420px] flex-1 overflow-hidden" role="img" aria-label="The weight-stationary array at the current cycle">
+        <ZoomSvg box={{ x: 0, y: 0, w: W, h: H }} onBackground={() => {}} maxIn={5}>
           {/* the snake path */}
           {Array.from({ length: 63 }, (_, S) => {
             const a = S, b = S + 1
@@ -76,7 +78,8 @@ export function ArrayView() {
           <text x={GX} y={H - 6} fontSize={12} fill="#8fa0d8">
             {`psums in the snake: ${valid} · leaving at 63: ${sig.out_pv ? num(sig.out_p) + (sig.out_pf ? ' (final)' : ' (partial, to the psum area)') : 'none'}${sig.split ? ` · at 31: ${sig.mid_pv ? num(sig.mid_p) : 'none'}` : ''}`}
           </text>
-        </svg>
+        </ZoomSvg>
+        </div>
         <aside className="w-[300px] shrink-0 space-y-3 text-[12.5px] text-sub-300">
           <section className="rounded-lg border border-sub-800 bg-sub-950/85 p-3">
             <h3 className="text-[13.5px] font-semibold text-sub-100">This job</h3>

@@ -21,6 +21,7 @@ import { detector, JUMPS, TRACES } from './traces'
 export const pipeline: DesignDef<State, Sig> = {
   id: 'pipeline',
   name: 'Pipeline',
+  dataflow: 'Output Stationary Pipelined',
   tagline: 'The base 8 × 8 array with overlapped jobs: load the next job and stream out the last while computing',
   about: 'The base datapath with three job stages (LOAD, COMPUTE, OUTPUT) that each hold a different job. Two kernel slots, row-by-row image release, one shared 256-word output ring with absolute word numbers, and a 2-entry output job queue. Same 6 KB of SRAM.',
   newState, newSig, cloneState, comb, tick, phaseOf,

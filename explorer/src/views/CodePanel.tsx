@@ -25,6 +25,16 @@ const FILES = Object.keys(RTL).sort()
 const TAB_ORDER = D.TAB_ORDER
 const short = (f: string) => f.replace('.v', '')
 
+// the panel's width, if the user dragged it (remembered between visits)
+const WIDTH_KEY = 'conv-accel-explorer-code-width'
+const clampWidth = (w: number) => Math.round(Math.max(300, Math.min(w, window.innerWidth - 320)))
+function savedWidth(): number | null {
+  try { const w = Number(localStorage.getItem(WIDTH_KEY)); return w > 0 ? clampWidth(w) : null } catch { return null }
+}
+function saveWidth(w: number | null) {
+  try { if (w) localStorage.setItem(WIDTH_KEY, String(w)); else localStorage.removeItem(WIDTH_KEY) } catch { /* not remembered */ }
+}
+
 export function CodePanel() {
   const code = useApp((s) => s.code)
   const follow = useApp((s) => s.follow)
@@ -125,10 +135,28 @@ export function CodePanel() {
   }
 
   const lineCount = useMemo(() => src.split('\n').length, [src])
+  const [width, setWidth] = useState<number | null>(savedWidth)
   if (!code) return null
 
+  // drag the left edge to resize (remembered); double-click it for the default width
+  const resize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const el = e.currentTarget
+    try { el.setPointerCapture(e.pointerId) } catch { /* synthetic pointer */ }
+    const move = (m: PointerEvent) => setWidth(clampWidth(window.innerWidth - m.clientX))
+    const up = () => {
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up)
+      setWidth((w) => { saveWidth(w); return w })
+    }
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
+  }
+
   return (
-    <aside className="flex h-full w-[clamp(360px,36vw,640px)] shrink-0 flex-col border-l border-sub-800 bg-[#1a1b26]" aria-label="RTL source">
+    <aside className={`relative flex h-full shrink-0 flex-col border-l border-sub-800 bg-[#1a1b26] ${width ? '' : 'w-[clamp(360px,36vw,640px)]'}`}
+      style={width ? { width } : undefined} aria-label="RTL source">
+      <div role="separator" aria-orientation="vertical" aria-label="Resize the code panel" title="Drag to resize · double-click for the default width"
+        onPointerDown={resize} onDoubleClick={() => { setWidth(null); saveWidth(null) }}
+        className="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize hover:bg-dp/40 active:bg-dp/60" />
       <div className="flex items-center gap-2 border-b border-sub-800 bg-sub-950 px-3 py-2">
         {!follow && (
           <select value={file} onChange={(e) => openCode({ file: e.target.value })}

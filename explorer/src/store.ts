@@ -5,7 +5,7 @@ import { PRESETS } from './data/repo'
 import type { Hover } from './explain/types'
 import { D } from './designs/active'
 
-export type View = 'overview' | 'array' | 'logic' | 'memory'
+export type View = 'overview' | 'array' | 'logic' | 'memory' | 'optim'
 /** the memory user shown in the memory view */
 export type MemUnit = 'input' | 'feeder' | 'weight' | 'writer' | 'output'
 /** simple: only the essentials (the default); full: every teaching feature */

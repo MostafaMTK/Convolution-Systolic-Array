@@ -9,6 +9,7 @@ import { num } from '../../ui/format'
 import { timed } from '../../ui/prof'
 import { hoverFeeder, hoverPe, hoverPixel, hoverWeight } from './hovers'
 import { OutputPixel } from './OutputPixel'
+import { ZoomSvg } from '../../ui/ZoomSvg'
 
 // geometry of the drawing (SVG user units)
 const CELL = 76, GAP = 12, STEP = CELL + GAP
@@ -16,6 +17,7 @@ const GX = 40, GY = 150                       // top-left PE
 const GW = 8 * CELL + 7 * GAP
 const FX = GX + GW + 56                       // pixel feeders
 const VBW = FX + 210, VBH = GY + GW + 40
+const ARRAY_BOX = { x: 0, y: 0, w: VBW, h: VBH }
 
 /** Duration of the "data moves to the next PE" animation, from the play speed. */
 function useAnimMs() {
@@ -46,15 +48,15 @@ export function ArrayView({ story = baseStory }: { story?: ArrayStory } = {}) {
     <div className="flex min-h-full w-full flex-col gap-4 p-4 @4xl:h-full @4xl:flex-row">
       <div className="flex h-[min(70vh,640px)] min-w-0 flex-col @4xl:h-auto @4xl:flex-1">
         {!explainOpen && <Story {...story(snap, job)} />}
-        <div className="min-h-0 flex-1">
-          <svg viewBox={`0 0 ${VBW} ${VBH}`} className="h-full w-full" role="img"
-            aria-label="The 8 by 8 systolic array at the current cycle">
+        <div className="relative min-h-0 flex-1" role="img" aria-label="The 8 by 8 systolic array at the current cycle">
+          {/* scroll to zoom, drag to pan, like the block diagram */}
+          <ZoomSvg box={ARRAY_BOX} onBackground={() => {}} maxIn={5}>
             <Defs />
             <WeightFeeder snap={snap} />
             <ResultsTop snap={snap} />
             <Grid snap={snap} job={job} ms={ms} />
             <Feeders snap={snap} />
-          </svg>
+          </ZoomSvg>
         </div>
       </div>
       <aside className="grid shrink-0 grid-cols-1 gap-3 @xl:grid-cols-2 @4xl:flex @4xl:w-[330px] @4xl:flex-col @4xl:overflow-y-auto @4xl:pr-1">

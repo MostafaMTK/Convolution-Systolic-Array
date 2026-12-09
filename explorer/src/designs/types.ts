@@ -57,8 +57,10 @@ export interface FocusPicker { file: string; label: string; row: boolean; col: b
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface DesignDef<S = any, G extends PortSig = any> {
   id: string
-  /** short name for the picker */
+  /** short name of the RTL version */
   name: string
+  /** what the array keeps in place, and how this version changes it (the picker shows this) */
+  dataflow: string
   /** one-line subtitle under the title */
   tagline: string
   /** a paragraph for the design picker */

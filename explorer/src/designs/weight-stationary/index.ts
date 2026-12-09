@@ -21,6 +21,7 @@ import { detector, JUMPS, TRACES } from './traces'
 export const weightStationary: DesignDef<State, Sig> = {
   id: 'weight-stationary',
   name: 'Weight stationary',
+  dataflow: 'Weight Stationary',
   tagline: 'Each PE keeps a weight; partial sums walk a snake through all 64 PEs while pixels flow the other way',
   about: 'Weight-stationary 8 × 8 array. The kernel is cut into 8 × 8 chunks; psums follow a snake through the 64 PEs and meet a new pixel at every hop. Two output rows are interleaved, so one output pixel finishes every cycle (two for K ≤ 4, where the snake is split).',
   newState, newSig, cloneState, comb, tick,

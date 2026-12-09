@@ -11,6 +11,7 @@ import { Explainer } from './views/Explainer'
 import { LogicView } from './views/LogicView'
 import { Wiring } from './views/Wiring'
 import { hasLogic } from './logic/active'
+import { OptimTab } from './optim/registry'
 import { Suspense, useEffect } from 'react'
 
 function TopBar() {
@@ -40,6 +41,7 @@ function TopBar() {
         {tab('overview', 'Block diagram')}
         {tab('array', D.arrayTab)}
         {D.MEMORY && tab('memory', 'Memory')}
+        {OptimTab && tab('optim', 'Optimizations')}
       </nav>
       <div className="flex rounded-lg border border-sub-800 p-0.5" role="radiogroup" aria-label="How much to show">
         {(['simple', 'full'] as const).map((m) => (
@@ -85,9 +87,9 @@ function DesignPicker() {
   return (
     <label className="flex items-center gap-2 text-[12.5px] text-sub-400" title={D.about}>
       Design
-      <select value={D.id} onChange={(e) => switchDesign(e.target.value)} aria-label="RTL design"
+      <select value={D.id} onChange={(e) => switchDesign(e.target.value)} aria-label="RTL design (its dataflow)"
         className="rounded-md border border-sub-700 bg-sub-900 px-2 py-1.5 text-[13px] font-medium text-sub-100 hover:border-sub-400">
-        {DESIGNS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        {DESIGNS.map((d) => <option key={d.id} value={d.id} title={`${d.name} design`}>{d.dataflow}</option>)}
       </select>
     </label>
   )
@@ -154,7 +156,7 @@ export function App() {
         <main className="relative min-w-0 flex-1">
           {view === 'overview' ? (
             wiring && D.WIRING ? <><Wiring /><Inspector /></> : <ReactFlowProvider><Overview /><Inspector /></ReactFlowProvider>
-          ) : view === 'array' ? <Suspense fallback={null}><D.ArrayView /></Suspense> : view === 'memory' && D.MEMORY ? <Suspense fallback={null}><D.MEMORY.View /></Suspense> : view === 'logic' ? <LogicView /> : <Suspense fallback={null}><D.ArrayView /></Suspense>}
+          ) : view === 'array' ? <Suspense fallback={null}><D.ArrayView /></Suspense> : view === 'memory' && D.MEMORY ? <Suspense fallback={null}><D.MEMORY.View /></Suspense> : view === 'logic' ? <LogicView /> : view === 'optim' && OptimTab ? <Suspense fallback={null}><OptimTab /></Suspense> : <Suspense fallback={null}><D.ArrayView /></Suspense>}
         </main>
         <CodePanel />
       </div>
