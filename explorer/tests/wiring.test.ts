@@ -59,7 +59,7 @@ describe(`${ds.id}: detailed wiring layout`, () => {
     expect(totalCrossings()).toBeLessThanOrEqual(CROSSINGS)
   })
   it('moves pins and ribbons with a dragged block', () => {
-    const off = { weight_feeder: { dx: 120, dy: -40 } }
+    const off = { weight_feeder: { dx: -60, dy: -40 } }
     const wires = wiresFor(off)
     const b = rectOf('weight_feeder', off)
     const pins = pinsOf('weight_feeder', wires)

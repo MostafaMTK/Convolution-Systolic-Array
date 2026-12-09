@@ -4,6 +4,8 @@ import { RTL_BY_DESIGN } from '../../data/repo'
 import { base } from '../base'
 import type { DesignDef } from '../types'
 import { BLOCKS, LINKS } from './blocks'
+import { LOGIC_DESIGN } from './logic'
+import { WIRING } from './wiring'
 import { GLOSSARY } from './glossary'
 import { hoverPe } from './hovers'
 import { comb, newSig, tick } from './model'
@@ -51,5 +53,6 @@ export const weightStationary: DesignDef<State, Sig> = {
   ArrayView: lazy(() => import('./ArrayView').then((m) => ({ default: m.ArrayView }))),
   arrayTab: 'Snake array',
   GLOSSARY, meaning, phaseStory, activities, progress, question, TOUR, hoverPe,
+  WIRING, LOGIC: LOGIC_DESIGN,
   PRESET_NOTES: base.PRESET_NOTES,
 }

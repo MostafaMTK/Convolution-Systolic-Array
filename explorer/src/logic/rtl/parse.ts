@@ -277,6 +277,14 @@ class Parser {
   }
 }
 
+/** Does the expression read any of these names? */
+function usesAny(e: unknown, names: Set<string>): boolean {
+  if (!e || typeof e !== 'object') return false
+  const x = e as { k?: string; name?: string }
+  if (x.k === 'id' && x.name && names.has(x.name)) return true
+  return Object.values(e as Record<string, unknown>).some((v) => (Array.isArray(v) ? v.some((y) => usesAny(y, names)) : usesAny(v, names)))
+}
+
 /** Value of a constant expression (widths, loop bounds, parameters). */
 export function constEval(e: Expr, params: Record<string, bigint>): bigint {
   switch (e.k) {
@@ -292,6 +300,7 @@ export function constEval(e: Expr, params: Record<string, bigint>): bigint {
         case '-': return a - b
         case '*': return a * b
         case '/': return a / b
+        case '%': return a % b
         case '<<': return a << b
         case '>>': return a >> b
       }
@@ -313,6 +322,8 @@ export function parseModule(file: string, src: string): Module {
 
   P.eat('module')
   m.name = P.eat().v
+  /** parameters of the header, set per instance (ROW of a pixel feeder) */
+  const perInstance = new Set<string>()
   if (P.maybe('#')) { // #(parameter ROW = 0)
     P.eat('(')
     while (!P.is(')')) {
@@ -320,6 +331,7 @@ export function parseModule(file: string, src: string): Module {
       const n = P.eat().v
       P.eat('=')
       m.params[n] = constEval(P.expr(), m.params)
+      perInstance.add(n)
       P.maybe(',')
     }
     P.eat(')')
@@ -344,11 +356,18 @@ export function parseModule(file: string, src: string): Module {
   while (!P.is('endmodule')) {
     const t = P.cur
     if (P.maybe('localparam') || P.maybe('parameter')) {
-      P.range(m.params)
+      const w = P.is('[') ? P.range(m.params) : 32
       do {
-        const n = P.eat().v
+        const nt = P.eat()
         P.eat('=')
-        m.params[n] = constEval(P.expr(), m.params)
+        const rhs = P.expr()
+        // a localparam computed from a per-instance parameter differs from copy to copy:
+        // it is drawn as a wire of that parameter, not folded to the default's value
+        if (usesAny(rhs, perInstance)) {
+          perInstance.add(nt.v)
+          m.decls[nt.v] = { name: nt.v, kind: 'wire', width: w, line: nt.line }
+          m.assigns.push({ lhs: { k: 'id', name: nt.v, start: nt.start, end: nt.end, line: nt.line }, rhs, line: nt.line, kind: 'wire', start: t.start, end: rhs.end })
+        } else m.params[nt.v] = constEval(rhs, m.params)
       } while (P.maybe(','))
       P.eat(';')
     } else if (P.is('reg') || P.is('wire') || P.is('integer')) {

@@ -5,8 +5,9 @@ import { toSchematic } from '../src/logic/rtl/schematic'
 import { ALL } from './designs'
 
 for (const { design: ds } of ALL) {
-  // every module except the two built with generate (conv_accel.v, pe_array.v)
-  const FILES = Object.keys(ds.RTL).filter((f) => f.endsWith('.v') && f !== 'conv_accel.v' && f !== 'pe_array.v')
+  // the modules the design's logic views draw (without logic views: all but the generate-built tops)
+  const FILES = ds.LOGIC ? ds.LOGIC.LOGIC.map((d) => d.file)
+    : Object.keys(ds.RTL).filter((f) => f.endsWith('.v') && f !== 'conv_accel.v' && f !== 'pe_array.v')
   describe(`${ds.id}: RTL reader`, () => {
     for (const f of FILES) it(f, () => {
       const m = parseModule(f, ds.RTL[f])

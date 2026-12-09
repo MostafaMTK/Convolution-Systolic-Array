@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { ALL } from './designs'
 
-/** Not drawn on purpose: the clock and reset reach every block; chain_* runs inside the feeder row; f and c are loop indices. */
-const GLOBAL = /^(clk|rst_n|chain_\w+|f|c)$/
+/** Not drawn on purpose: the clock and reset reach every block; chain_* / ch_* run inside the feeder row; f and c are loop indices. */
+const GLOBAL = /^(clk|rst_n|chain_\w+|ch_\w+|f|c)$/
 /** Outputs nothing reads, per design and block. */
 const UNUSED: Record<string, Record<string, string[]>> = { base: { controller: ['k'] } }
 
