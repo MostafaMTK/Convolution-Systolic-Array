@@ -30,6 +30,7 @@ module weight_feeder (
     input             cmd_first,
     input             cmd_last,
     input      [7:0]  cmd_wi,               // weight index u*K + v (0..255)
+    input             slot,                 // kernel slot of the computing job
 
     // ---- read request to port 1 of the output RAM (stage S0) ----------------
     output            rd_en,
@@ -55,7 +56,7 @@ module weight_feeder (
 
     assign rd_en   = cmd_mac && (cmd_wi[1:0] == 2'd0);
     assign rd_bank = kword[0];
-    assign rd_addr = 8'd128 + kword[5:1];            // kernel area: 128..159
+    assign rd_addr = 8'd128 + {2'b00, slot, 5'd0} + kword[5:1];  // slot 0: 128..159, slot 1: 160..191
 
     // -------------------------------------------------------------------------
     // S1 / S2 pipeline: the control bits wait for their weight

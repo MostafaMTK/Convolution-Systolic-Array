@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // =============================================================================
-// conv_accel.v  -  top module: wires the blocks together (no logic of its own)
+// conv_accel.v  -  top module: wires the blocks together (OVERLAPPED-JOBS version)
 // =============================================================================
 //
 //                         +-------------------- controller --------------------+
@@ -47,43 +47,53 @@ module conv_accel (
 );
 
     // =========================================================================
-    // Controller
+    // Controller: LOAD stage, COMPUTE stage (sequencer), tile info, job queue
     // =========================================================================
-    wire        job_accept, load_kernel, load_image, out_active;
-    wire [6:0]  n, wout, kernel_words;
-    wire [4:0]  k, shift;
-    wire [7:0]  scale;
-    wire [10:0] image_words;
-    wire [9:0]  total_words, words_sent, words_ready;
-    wire [1:0]  last_word_bytes;
-    wire        kernel_done, image_done, all_sent;
+    wire        job_accept, load_kernel, load_image;
+    wire [6:0]  l_n, l_kernel_words;
+    wire [10:0] l_image_words;
+    wire        l_slot, c_slot;
+    wire        kernel_done, image_done;
+    wire        img_free_all;
+    wire [6:0]  img_rel_row;
 
     wire        cmd_shift, cmd_mac, cmd_first, cmd_last;
     wire [7:0]  cmd_wi;
     wire [6:0]  cmd_row, cmd_col;
-    wire [6:0]  tile_r0, tile_c0;
+    wire [6:0]  tile_r0, tile_c0, tile_wout;
     wire        tile_last_in_band, tile_last_band;
+    wire [9:0]  tile_total;
+    wire [15:0] tile_base;
+    wire [7:0]  tile_scale;
+    wire [4:0]  tile_shift;
+
+    wire        q_push;
+    wire [15:0] q_end, sent_abs, words_ready;
+    wire [1:0]  q_last_bytes;
 
     controller u_ctrl (
         .clk (clk), .rst_n (rst_n),
         .cfg_image_size (cfg_image_size), .cfg_kernel_size (cfg_kernel_size),
         .cfg_scale (cfg_scale), .cfg_shift (cfg_shift),
-        .start (start), .ready (ready), .done (done),
+        .start (start), .ready (ready),
         .job_accept (job_accept),
-        .n (n), .k (k), .scale (scale), .shift (shift),
-        .wout (wout), .kernel_words (kernel_words), .image_words (image_words),
-        .total_words (total_words), .last_word_bytes (last_word_bytes),
-        .load_kernel (load_kernel), .load_image (load_image), .out_active (out_active),
+        .l_n (l_n), .l_kernel_words (l_kernel_words), .l_image_words (l_image_words),
+        .l_slot (l_slot), .load_kernel (load_kernel), .load_image (load_image),
         .kernel_done (kernel_done), .image_done (image_done),
-        .words_sent (words_sent), .all_sent (all_sent),
+        .img_free_all (img_free_all), .img_rel_row (img_rel_row),
+        .c_slot (c_slot),
         .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
         .cmd_last (cmd_last), .cmd_wi (cmd_wi), .cmd_row (cmd_row), .cmd_col (cmd_col),
         .tile_r0 (tile_r0), .tile_c0 (tile_c0),
-        .tile_last_in_band (tile_last_in_band), .tile_last_band (tile_last_band)
+        .tile_last_in_band (tile_last_in_band), .tile_last_band (tile_last_band),
+        .tile_wout (tile_wout), .tile_total (tile_total), .tile_base (tile_base),
+        .tile_scale (tile_scale), .tile_shift (tile_shift),
+        .q_push (q_push), .q_end (q_end), .q_last_bytes (q_last_bytes),
+        .sent_abs (sent_abs), .done (done)
     );
 
     // =========================================================================
-    // Input side: kernel -> out_ram (kernel area), image -> image_ram
+    // Input side (LOAD stage): kernel -> out_ram slot, image -> image_ram
     // =========================================================================
     wire        k_wr_en, k_wr_bank;
     wire [7:0]  k_wr_addr;
@@ -92,11 +102,18 @@ module conv_accel (
     wire [8:0]  ia_addr, ib_addr;
     wire [31:0] ia_data, ib_data;
     wire [3:0]  ia_mask, ib_mask;
+    wire [1:0]  img_busy;                   // feeders 0-3 read port 0 of that bank
+    wire        wa_en, wa_bank, wb_en, wb_bank;   // output writer channels (below)
 
     input_side u_in (
         .clk (clk), .rst_n (rst_n), .job_accept (job_accept),
         .load_kernel (load_kernel), .load_image (load_image),
-        .n (n), .kernel_words (kernel_words), .image_words (image_words),
+        .n (l_n), .kernel_words (l_kernel_words), .image_words (l_image_words),
+        .slot (l_slot),
+        .k_bank0_busy ((wa_en && !wa_bank) || (wb_en && !wb_bank)),
+        .k_bank1_busy ((wa_en &&  wa_bank) || (wb_en &&  wb_bank)),
+        .img_free_all (img_free_all), .img_rel_row (img_rel_row),
+        .img_bank0_busy (img_busy[0]), .img_bank1_busy (img_busy[1]),
         .in_data (in_data), .in_valid (in_valid), .in_ready (in_ready),
         .k_wr_en (k_wr_en), .k_wr_bank (k_wr_bank), .k_wr_addr (k_wr_addr),
         .k_wr_data (k_wr_data),
@@ -108,14 +125,11 @@ module conv_accel (
     );
 
     // =========================================================================
-    // Pixel feeders: a chain of 8, each one cycle later than the one above
+    // Pixel feeders: a chain, feeder i sees each command i cycles late
     // =========================================================================
-    // command entering feeder i: shift at bit i, row/col at [7*i +: 7]
-    // (entry 8 is what the last feeder passes on; it is unused)
     wire [8:0]      chain_shift;
     wire [9*7-1:0]  chain_row;
     wire [9*7-1:0]  chain_col;
-
     wire [7:0]      px_rd_en, px_rd_bank;
     wire [8*9-1:0]  px_rd_addr;
     wire [8*8-1:0]  feeder_px;
@@ -138,7 +152,6 @@ module conv_accel (
                 .next_col   (chain_col[7*(f+1) +: 7]),
                 .rd_en (px_rd_en[f]), .rd_bank (px_rd_bank[f]),
                 .rd_addr (px_rd_addr[9*f +: 9]),
-                // feeders 0..3 read through port 0, feeders 4..7 through port 1
                 .dout_bank0 ((f < 4) ? img_p0_bank0 : img_p1_bank0),
                 .dout_bank1 ((f < 4) ? img_p0_bank1 : img_p1_bank1),
                 .pixel (feeder_px[8*f +: 8])
@@ -154,11 +167,12 @@ module conv_accel (
         .wb_mask (ib_mask),
         .rd_en (px_rd_en), .rd_bank (px_rd_bank), .rd_addr (px_rd_addr),
         .p0_dout_bank0 (img_p0_bank0), .p0_dout_bank1 (img_p0_bank1),
-        .p1_dout_bank0 (img_p1_bank0), .p1_dout_bank1 (img_p1_bank1)
+        .p1_dout_bank0 (img_p1_bank0), .p1_dout_bank1 (img_p1_bank1),
+        .p0_read_busy (img_busy)
     );
 
     // =========================================================================
-    // Weight feeder: command -> token for the top row of the array
+    // Weight feeder -> array -> 8 rescalers
     // =========================================================================
     wire        wt_rd_en, wt_rd_bank;
     wire [7:0]  wt_rd_addr;
@@ -169,16 +183,13 @@ module conv_accel (
     weight_feeder u_wfeed (
         .clk (clk), .rst_n (rst_n),
         .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
-        .cmd_last (cmd_last), .cmd_wi (cmd_wi),
+        .cmd_last (cmd_last), .cmd_wi (cmd_wi), .slot (c_slot),
         .rd_en (wt_rd_en), .rd_bank (wt_rd_bank), .rd_addr (wt_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
         .tok_w (tok_w), .tok_shift (tok_shift), .tok_mac (tok_mac),
         .tok_first (tok_first), .tok_last (tok_last)
     );
 
-    // =========================================================================
-    // The 8 x 8 array
-    // =========================================================================
     wire [8*24-1:0] top_res;
     wire            top_res_valid;
 
@@ -190,9 +201,6 @@ module conv_accel (
         .top_res (top_res), .top_res_valid (top_res_valid)
     );
 
-    // =========================================================================
-    // Output stage: 8 rescalers (one per column) -> output writer
-    // =========================================================================
     wire [7:0]  row_valid_col;
     wire [63:0] row_pixels;
 
@@ -202,20 +210,22 @@ module conv_accel (
             rescale u_rescale (
                 .clk (clk), .rst_n (rst_n),
                 .valid_in (top_res_valid), .acc (top_res[24*c +: 24]),
-                .scale (scale), .shift (shift),
+                .scale (tile_scale), .shift (tile_shift),       // the tile's own job
                 .valid_out (row_valid_col[c]), .pixel (row_pixels[8*c +: 8])
             );
         end
     endgenerate
 
-    wire        wa_en, wa_bank, wb_en, wb_bank;
+    // =========================================================================
+    // Output writer -> out_ram (shared ring) -> output side
+    // =========================================================================
     wire [7:0]  wa_addr, wb_addr;
     wire [31:0] wa_data, wb_data;
     wire [3:0]  wa_mask, wb_mask;
 
     output_writer u_writer (
-        .clk (clk), .rst_n (rst_n), .job_accept (job_accept),
-        .wout (wout), .total_words (total_words),
+        .clk (clk), .rst_n (rst_n),
+        .wout (tile_wout), .total_words (tile_total), .base (tile_base),
         .tile_r0 (tile_r0), .tile_c0 (tile_c0),
         .tile_last_in_band (tile_last_in_band), .tile_last_band (tile_last_band),
         .row_valid (row_valid_col[0]), .row_pixels (row_pixels),
@@ -226,38 +236,30 @@ module conv_accel (
         .words_ready (words_ready)
     );
 
-    // =========================================================================
-    // Output RAM: port 0 = kernel writes (loading) or result writes (computing)
-    // =========================================================================
     wire        os_rd_en, os_rd_bank;
     wire [7:0]  os_rd_addr;
 
     out_ram u_out_ram (
         .clk (clk),
-        .wa_en   (k_wr_en ? 1'b1      : wa_en),
-        .wa_bank (k_wr_en ? k_wr_bank : wa_bank),
-        .wa_addr (k_wr_en ? k_wr_addr : wa_addr),
-        .wa_data (k_wr_en ? k_wr_data : wa_data),
-        .wa_mask (k_wr_en ? 4'b1111   : wa_mask),
+        .wa_en (wa_en), .wa_bank (wa_bank), .wa_addr (wa_addr), .wa_data (wa_data),
+        .wa_mask (wa_mask),
         .wb_en (wb_en), .wb_bank (wb_bank), .wb_addr (wb_addr), .wb_data (wb_data),
         .wb_mask (wb_mask),
+        .kc_en (k_wr_en), .kc_bank (k_wr_bank), .kc_addr (k_wr_addr), .kc_data (k_wr_data),
         .wt_rd_en (wt_rd_en), .wt_rd_bank (wt_rd_bank), .wt_rd_addr (wt_rd_addr),
         .os_rd_en (os_rd_en), .os_rd_bank (os_rd_bank), .os_rd_addr (os_rd_addr),
         .p1_dout_bank0 (out_p1_bank0), .p1_dout_bank1 (out_p1_bank1)
     );
 
-    // =========================================================================
-    // Output side: words in order -> out_data / out_valid
-    // =========================================================================
     output_side u_out (
-        .clk (clk), .rst_n (rst_n), .job_accept (job_accept), .active (out_active),
-        .total_words (total_words), .last_word_bytes (last_word_bytes),
+        .clk (clk), .rst_n (rst_n),
+        .q_push (q_push), .q_end (q_end), .q_last_bytes (q_last_bytes),
         .words_ready (words_ready),
         .weight_rd_en (wt_rd_en), .weight_rd_bank (wt_rd_bank),
         .rd_en (os_rd_en), .rd_bank (os_rd_bank), .rd_addr (os_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
         .out_data (out_data), .out_valid (out_valid), .out_ready (out_ready),
-        .words_sent (words_sent), .all_sent (all_sent)
+        .sent_abs (sent_abs), .done (done)
     );
 
 endmodule
