@@ -1,6 +1,7 @@
 rtl/pe.v
 rtl/pe_array.v
 rtl/pixel_feeder.v
+rtl/bottom_feeder.v
 rtl/weight_feeder.v
 rtl/rescale.v
 rtl/output_writer.v

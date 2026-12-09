@@ -7,6 +7,7 @@
         "dir::../rtl/pe.v",
         "dir::../rtl/pe_array.v",
         "dir::../rtl/pixel_feeder.v",
+        "dir::../rtl/bottom_feeder.v",
         "dir::../rtl/weight_feeder.v",
         "dir::../rtl/rescale.v",
         "dir::../rtl/output_writer.v",
@@ -48,26 +49,23 @@
     "ERROR_ON_MAGIC_DRC": false,
     "ERROR_ON_KLAYOUT_DRC": false,
 
-    "//": "The four SRAM macros. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
+    "//": "Antenna repair margin 10 -> 20 % and 10 detailed-route repair passes (default 3): run 48106498827 left one net (net7841, met2) at 1.05x the limit after detailed routing.",
+    "GRT_ANTENNA_REPAIR_MARGIN": 20,
+    "DRT_ANTENNA_REPAIR_MARGIN": 20,
+    "DRT_ANTENNA_REPAIR_ITERS": 10,
+
+    "//": "Placement as the base: macros in the corners (run 48020461497 with the image macros side by side in the die centre did not finish detailed routing in 6 h).",
+    "//": "The three SRAM macros (3 x 1 KB = 3 KB): image ring + kernel u_img.u_bank0/1, output buffer u_out_ram.u_bank0. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
     "MACROS": {
-        "sky130_sram_2kbyte_1rw1r_32x512_8": {
-            "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds"],
-            "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef"],
-            "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_2kbyte_1rw1r_32x512_8.v"],
-            "lib": {"*": ["dir::lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib"]},
-            "instances": {
-                "u_img.u_bank0": {"location": [60, 1220],   "orientation": "N"},
-                "u_img.u_bank1": {"location": [1557, 1220], "orientation": "FN"}
-            }
-        },
         "sky130_sram_1kbyte_1rw1r_32x256_8": {
             "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"],
             "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"],
             "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_1kbyte_1rw1r_32x256_8.v"],
             "lib": {"*": ["dir::lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"]},
             "instances": {
-                "u_out_ram.u_bank0": {"location": [60, 60],   "orientation": "N"},
-                "u_out_ram.u_bank1": {"location": [1760, 60], "orientation": "FN"}
+                "u_img.u_bank0":     {"location": [60, 1220],   "orientation": "N"},
+                "u_img.u_bank1":     {"location": [1760, 1220], "orientation": "FN"},
+                "u_out_ram.u_bank0": {"location": [60, 60],     "orientation": "N"}
             }
         }
     },
@@ -76,7 +74,6 @@
     "PDN_MACRO_CONNECTIONS": [
         "u_img.u_bank0 VPWR VGND vccd1 vssd1",
         "u_img.u_bank1 VPWR VGND vccd1 vssd1",
-        "u_out_ram.u_bank0 VPWR VGND vccd1 vssd1",
-        "u_out_ram.u_bank1 VPWR VGND vccd1 vssd1"
+        "u_out_ram.u_bank0 VPWR VGND vccd1 vssd1"
     ]
 }

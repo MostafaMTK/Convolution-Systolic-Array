@@ -10,7 +10,7 @@ Usage: python3 scripts/fix_sram_lib.py [PDK]   (PDK defaults to ~/.ciel/.../sky1
 """
 import glob, os, re, sys
 
-MACROS = ["sky130_sram_2kbyte_1rw1r_32x512_8", "sky130_sram_1kbyte_1rw1r_32x256_8"]
+MACROS = ["sky130_sram_1kbyte_1rw1r_32x256_8"]
 BUSES = {"addr0", "addr1", "wmask0"}
 
 pdk = sys.argv[1] if len(sys.argv) > 1 else sorted(
