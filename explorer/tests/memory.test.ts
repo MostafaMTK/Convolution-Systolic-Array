@@ -32,12 +32,12 @@ for (const { design: ds } of ALL.filter((d) => d.design.MEMORY)) {
   }
 
   describe(`${ds.id}: memory layout and traffic`, () => {
-    it('every image pixel and kernel weight lands where the maps say (checked when the job starts computing)', () => {
+    it('every image pixel and kernel weight lands where the maps say (checked at the first pixel read)', () => {
       for (const e of engines) {
         const j = e.test.jobs[0]
-        // the first cycle the weight feeder reads: the job's kernel and image are in place
+        // the first cycle a pixel feeder reads: the job's kernel and image are in place
         let c = e.acceptCycle[0]
-        while (c < e.cycles - 1 && !e.at(c).sig.wt_rd_en) c++
+        while (c < e.cycles - 1 && !Array.from(e.at(c).sig.px_rd_en as ArrayLike<number>).some((x) => x)) c++
         const s = e.at(c)
         for (let R = 0; R < j.N; R++) for (let C = 0; C < j.N; C++) {
           const L = pixelLoc(R, C)
@@ -45,7 +45,7 @@ for (const { design: ds } of ALL.filter((d) => d.design.MEMORY)) {
         }
         const kb = M.kernelBase(s, 'compute')
         for (let wi = 0; wi < j.K * j.K; wi++) {
-          const L = weightLoc(wi, kb)
+          const L = M.weightLoc ? M.weightLoc(wi, j.K, kb) : weightLoc(wi, kb)
           expect(byteOf(s.st.out[L.bank].mem[L.addr], L.byte), `${e.test.name} weight ${wi}`).toBe(j.kernel[wi])
         }
       }

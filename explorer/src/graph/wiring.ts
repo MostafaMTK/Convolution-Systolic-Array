@@ -25,6 +25,8 @@ export interface WiringLayout {
   DLINKS: Record<string, DLink>
   /** the tuned number of wire crossings the layout must not exceed (tests/wiring.test.ts) */
   maxCrossings: number
+  /** where the mini grid of PEs sits in the array block (default views/Wiring.tsx ARRAY_GRID) */
+  grid?: { x: number; y: number; step: number }
 }
 
 /** Blocks the user dragged: how far each moved from its place in DBLOCKS. */

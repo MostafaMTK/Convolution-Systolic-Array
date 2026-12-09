@@ -42,8 +42,11 @@ export function historyOf(e: Engine, M: MemoryMap): History {
       if (a.kind === 'write') writes.push(rec)
     }
     // the stages after a read are part of the unit's work too
-    if (s.st.os.in_flight) activity.output[c]++
-    if (s.st.wf.s1_read) activity.weight[c]++
+    if (M.busy) for (const u of M.busy(s)) activity[u][c]++
+    else {
+      if (s.st.os.in_flight) activity.output[c]++
+      if (s.st.wf.s1_read) activity.weight[c]++
+    }
   }
   const h = { writes, all, activity }
   cache.set(e, h)

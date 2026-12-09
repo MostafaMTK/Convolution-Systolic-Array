@@ -47,4 +47,4 @@ const DLINKS: Record<string, DLink> = {
   os_ctl:      { from: ['output_side', 'top', 2420],     to: ['controller', 'bottom', 2420] },
 }
 
-export const WIRING: WiringLayout = { DBLOCKS, DLINKS, maxCrossings: 405 }
+export const WIRING: WiringLayout = { DBLOCKS, DLINKS, maxCrossings: 405, grid: { x: 340, y: 150, step: 34 } }

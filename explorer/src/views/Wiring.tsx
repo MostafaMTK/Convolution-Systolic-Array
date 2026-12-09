@@ -282,12 +282,12 @@ const PinMark = memo(function PinMark({ p, on, isHot, setHot }: { p: Pin; on: bo
 
 /** The 8 × 8 grid inside the array block: lit where a MAC happens this cycle. */
 function MiniArray({ snap, b }: { snap: Snapshot; b: Rect }) {
-  const g = ARRAY_GRID
-  const { st } = snap
+  const g = D.WIRING?.grid ?? ARRAY_GRID
   const cells = []
   for (let n = 0; n < 64; n++) {
     const i = n >> 3, j = n & 7
-    const mac = st.pe.mac_q[n], res = st.pe.res_valid_q[n], sh = st.pe.shift_q[n]
+    const k = D.miniCell(snap, n)
+    const mac = k === 'mac', res = k === 'res', sh = k === 'shift'
     cells.push(
       <rect key={n} x={b.x + g.x + j * g.step} y={b.y + g.y + i * g.step} width={g.step - 4} height={g.step - 4} rx={3}
         fill={mac ? 'var(--color-hot)' : res ? 'var(--color-out)' : sh ? '#45c4e655' : 'var(--color-sub-800)'} />,

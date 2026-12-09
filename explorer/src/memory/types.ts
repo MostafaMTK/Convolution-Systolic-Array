@@ -10,7 +10,7 @@
 import type { ComponentType, LazyExoticComponent } from 'react'
 import type { Snapshot } from '../sim/engine'
 import type { Case } from './cases'
-import type { Access, Unit } from './layout'
+import type { Access, Loc, Unit } from './layout'
 
 /** The job whose output image the view shows, in output-word numbers. */
 export interface OutJob {
@@ -36,9 +36,23 @@ export interface MemoryMap {
   io: (s: Snapshot) => { kernelWords: number; imageWords: number; n: number; outActive: boolean }
   CASES: Case[]
   /** unit cards that differ from the base design's */
-  units?: Partial<Record<Unit, ComponentType<{ snap: Snapshot }>>>
+  units?: Partial<Record<Unit, ComponentType<{ snap: Snapshot; feeder: number | null }>>>
   /** a line under the unit list (what is special about this design's memory) */
   note?: string
+
+  // ---- where the design's layout differs from the base design's (each defaults to base)
+  /** where weight wi = u*K + v of a K x K kernel lives in the output RAM (default: packed, layout.ts weightLoc) */
+  weightLoc?: (wi: number, K: number, kb: number) => Loc
+  /** the output-RAM addresses the kernel dump lists (and what each word holds, and the panel's lines) */
+  kernelAddrs?: (K: number, kb: number, s: Snapshot) => number[]
+  kernelMeaning?: (bank: number, addr: number, K: number, kb: number) => string
+  kernelText?: (kb: number) => string[]
+  /** a unit's title, the line under it, its RTL file(s), and the two arrows of its scene */
+  unitText?: Partial<Record<Unit, { title?: string; sub?: string; file?: string; arrows?: [string, string] }>>
+  /** why a unit does nothing this cycle (default: the base design's reasons) */
+  idle?: (unit: Unit, s: Snapshot) => string | undefined
+  /** units busy this cycle without a RAM access (the stages after a read) */
+  busy?: (s: Snapshot) => Unit[]
 }
 
 export interface MemoryDesign {

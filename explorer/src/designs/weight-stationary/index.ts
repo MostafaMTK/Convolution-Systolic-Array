@@ -6,6 +6,7 @@ import type { DesignDef } from '../types'
 import { BLOCKS, LINKS } from './blocks'
 import { LOGIC_DESIGN } from './logic'
 import { WIRING } from './wiring'
+import { MAP } from './memory/map'
 import { GLOSSARY } from './glossary'
 import { hoverPe } from './hovers'
 import { comb, newSig, tick } from './model'
@@ -54,5 +55,6 @@ export const weightStationary: DesignDef<State, Sig> = {
   arrayTab: 'Snake array',
   GLOSSARY, meaning, phaseStory, activities, progress, question, TOUR, hoverPe,
   WIRING, LOGIC: LOGIC_DESIGN,
+  MEMORY: { View: lazy(() => import('../../views/MemoryView').then((m) => ({ default: m.MemoryView }))), map: MAP },
   PRESET_NOTES: base.PRESET_NOTES,
 }

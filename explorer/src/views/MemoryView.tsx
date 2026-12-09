@@ -18,13 +18,14 @@ import { b4, Bytes, mask4, Section, Sig } from './MemParts'
 /** The memory map of the design on screen (only designs with a memory view open this file). */
 const M = (D.MEMORY as MemoryDesign).map
 
-const UNITS: { id: MemUnit; n: number; title: string; sub: string; color: string }[] = [
+const BASE_UNITS: { id: MemUnit; n: number; title: string; sub: string; color: string }[] = [
   { id: 'input', n: 1, title: 'Input side', sub: 'host → Image RAM and the kernel area', color: '#e7a83c' },
   { id: 'feeder', n: 2, title: 'Pixel feeders', sub: 'Image RAM → the array, row by row', color: '#45c4e6' },
   { id: 'weight', n: 3, title: 'Weight feeder', sub: 'kernel area → the array, from the top', color: '#a78bfa' },
   { id: 'writer', n: 4, title: 'Output writer', sub: 'tile rows → the output buffer', color: '#5fcf8c' },
   { id: 'output', n: 5, title: 'Output side', sub: 'output buffer → out_data', color: '#d46ba8' },
 ]
+const UNITS = BASE_UNITS.map((u) => ({ ...u, title: M.unitText?.[u.id]?.title ?? u.title, sub: M.unitText?.[u.id]?.sub ?? u.sub }))
 const unitColor = (u: Unit) => UNITS.find((x) => x.id === u)!.color
 const FEEDER_COLORS = ['#45c4e6', '#7dd3fc', '#38bdf8', '#22d3ee', '#a5f3fc', '#67e8f9', '#0ea5e9', '#06b6d4']
 
@@ -64,7 +65,9 @@ export function MemoryView() {
   const imgW = IL + G * IC + 20, imgH = IT + G * IC + 20
   const kerW = Math.max(330, 70 + K * KC + 20), kerH = 92 + K * KC + 20
   const oiW = Math.max(470, 60 + Wout * OC + 20), oiH = 92 + Wout * OC + 20
-  const kerRows = Math.max(1, Math.ceil((K * K) / 8))
+  const kerList = M.kernelAddrs?.(K, kb, snap)
+  const kerRows = kerList ? kerList.length : Math.max(1, Math.ceil((K * K) / 8))
+  const kLo = kerList ? kerList[0] : kb, kHi = kerList ? kerList[kerList.length - 1] : kb + kerRows - 1
   const dumpImg = { w: DUMP_W, h: dumpH(DUMP_ROWS) }, dumpKer = { w: DUMP_W, h: dumpH(Math.min(DUMP_ROWS, kerRows)) }
   const src = sourceSize(job.N, job.K)
   const centre = (ram: 'img' | 'out', lo: number, hi: number) => {
@@ -74,8 +77,8 @@ export function MemoryView() {
   const imgAddrs = useMemo(() => { const a: number[] = []; for (let r2 = 0; r2 < Math.ceil(N / 2); r2++) for (let w = 0; w < Math.ceil(N / 4); w++) a.push(r2 * 16 + w); return a }, [N])
   const imgDump = <MemDump key="dimg" {...pp} ram="img" lo={0} hi={511} addrs={imgAddrs} centre={centre('img', 0, 511)} rows={DUMP_ROWS}
     title="Image RAM, word by word" meaning={(b, a) => imgMeaning(b, a, N)} />
-  const kerDump = <MemDump key="dker" {...pp} ram="out" lo={kb} hi={kb + kerRows - 1} centre={centre('out', kb, kb + kerRows - 1)} rows={Math.min(DUMP_ROWS, kerRows)}
-    title="Kernel area (output RAM), word by word" meaning={(b, a) => kerMeaning(b, a, K, kb)} />
+  const kerDump = <MemDump key="dker" {...pp} ram="out" lo={kLo} hi={kHi} addrs={kerList} centre={centre('out', kLo, kHi)} rows={Math.min(DUMP_ROWS, kerRows)}
+    title="Kernel area (output RAM), word by word" meaning={(b, a) => (M.kernelMeaning ?? kerMeaning)(b, a, K, kb)} />
   const bufDump = <MemDump key="dbuf" {...pp} ram="out" lo={0} hi={127} centre={centre('out', 0, 127)} rows={DUMP_ROWS}
     title="Output buffer (output RAM), word by word" meaning={(b, a) => bufMeaning(b, a, wordIn)} />
   const unitBlock = <UnitBlock key="unit" unit={unit} snap={snap} feeder={feeder} />
@@ -105,6 +108,7 @@ export function MemoryView() {
       arrows = ['dout1 (port 1)', 'out_data, out_valid →\n← out_ready (the host)']
       break
   }
+  arrows = M.unitText?.[unit]?.arrows ?? arrows
   const GAP = 120
   const xs: number[] = []
   parts.reduce((x, p) => { xs.push(x); return x + p.w + GAP }, 0)
@@ -189,6 +193,8 @@ export function MemoryView() {
 
 function idleReason(unit: MemUnit, s: Snapshot): string {
   const g = s.sig, active = M.io(s).outActive
+  const own = M.idle?.(unit, s)
+  if (own) return own
   switch (unit) {
     case 'input': return g.load_kernel || g.load_image ? 'waiting for the next word' : 'idle: no kernel or image is being loaded'
     case 'feeder': return active ? 'no pixel command this cycle' : 'idle: the array is not computing'
@@ -311,9 +317,10 @@ function FeederMarks({ snap, feeder, G }: { snap: Snapshot; feeder: number | nul
 
 // ---------------------------------------------------------------------------- the kernel area
 function KernelPanel({ K, kb, snap, written, acc, unit, hist, cycle, setTip }: PanelProps & { K: number; kb: number }) {
+  const weightAt = (wi: number) => (M.weightLoc ? M.weightLoc(wi, K, kb) : weightLoc(wi, kb))
   const cells = []
   for (let wi = 0; wi < K * K; wi++) {
-    const L = weightLoc(wi, kb)
+    const L = weightAt(wi)
     const v = byteOf(snap.st.out[L.bank].mem[L.addr], L.byte)
     const w = ((written.get(`out:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1
     const u = Math.floor(wi / K), vv = wi % K
@@ -332,18 +339,18 @@ function KernelPanel({ K, kb, snap, written, acc, unit, hist, cycle, setTip }: P
     const r = e.currentTarget.getBoundingClientRect()
     const vv = Math.floor(((e.clientX - r.left) / r.width) * K), u = Math.floor(((e.clientY - r.top) / r.height) * K)
     if (u < 0 || vv < 0 || u >= K || vv >= K) return setTip(null)
-    const wi = u * K + vv, L = weightLoc(wi, kb)
+    const wi = u * K + vv, L = weightAt(wi)
     const w = lastWrite(hist, 'out', L.bank, L.addr, L.byte, cycle)
     setTip({ x: e.clientX, y: e.clientY, lines: [
       `weight W[${u}][${vv}] (wi = ${wi}) = ${byteOf(snap.st.out[L.bank].mem[L.addr], L.byte)}`,
-      `kernel word ${wi >> 2}: bank ${L.bank}, address ${L.addr}, byte ${L.byte}`,
+      `${M.weightLoc ? `kernel row ${u}` : `kernel word ${wi >> 2}`}: bank ${L.bank}, address ${L.addr}, byte ${L.byte}`,
       w ? `written by the input side at cycle ${w.cycle}` : 'not written yet in this run',
     ] })
   }
   return (
     <g>
       <text x={0} y={14} style={mono(13, 600)} fill="var(--color-sub-100)">Kernel area of the output RAM</text>
-      <Lines y={32} lines={[`Addresses ${kb}–${kb + 31} of both banks.`, 'Weight wi = u·K + v → kernel word wi/4:', `bank (wi/4) mod 2, address ${kb} + wi/8, byte wi mod 4.`, 'Cell outline: its bank (cyan 0, pink 1).']} />
+      <Lines y={32} lines={M.kernelText?.(kb) ?? [`Addresses ${kb}–${kb + 31} of both banks.`, 'Weight wi = u·K + v → kernel word wi/4:', `bank (wi/4) mod 2, address ${kb} + wi/8, byte wi mod 4.`, 'Cell outline: its bank (cyan 0, pink 1).']} />
       <g transform={`translate(70,92)`}>
         {Array.from({ length: K }, (_, u) => <text key={u} x={-8} y={u * KC + KC / 2 + 3} textAnchor="end" style={mono(9)} fill="var(--color-sub-400)">u={u}</text>)}
         {cells}
@@ -611,9 +618,9 @@ function UnitBlock({ unit, snap, feeder }: { unit: MemUnit; snap: Snapshot; feed
       <div ref={ref} className="flex flex-col rounded-xl border-2 bg-sub-900/95 p-3" style={{ borderColor: `${u.color}aa` }}>
         <div className="flex items-baseline gap-2">
           <span className="text-[15px] font-semibold" style={{ color: u.color }}>{u.title}</span>
-          <span className="font-mono text-[11px] text-sub-400">{UNIT_FILE[unit]}</span>
+          <span className="font-mono text-[11px] text-sub-400">{M.unitText?.[unit]?.file ?? UNIT_FILE[unit]}</span>
         </div>
-        {Over ? <Over snap={snap} /> : <>
+        {Over ? <Over snap={snap} feeder={feeder} /> : <>
         {unit === 'input' && <InputUnit snap={snap} />}
         {unit === 'feeder' && <FeederUnit snap={snap} feeder={feeder} />}
         {unit === 'weight' && <WeightUnit snap={snap} />}
@@ -649,9 +656,9 @@ function InputUnit({ snap }: { snap: Snapshot }) {
         {st.pend_en ? <><Sig name="bank, addr" v={`${st.pend_bank}, ${st.pend_addr}`} /><div className="mt-1 flex items-center gap-2"><span className="font-mono text-[11px] text-sub-400">pend_data</span><Bytes vals={b4(st.pend_data)} hi={[0, 1, 2, 3].filter((k) => (st.pend_mask >> k) & 1)} color="#5fcf8c" /></div></> : null}
       </Section>
       <Section title="Outputs to the RAMs (port 0)">
-        <Sig name="ia_en" v={g.ia_en} note="channel A, image" />{g.ia_en ? <Sig name="  bank, addr, mask" v={`${g.ia_bank}, ${g.ia_addr}, ${mask4(g.ia_mask)}`} /> : null}
+        <Sig name="ia_en" v={g.ia_en} note={g.load_kernel && g.k_wr_en === undefined ? 'channel A, kernel row' : 'channel A, image'} />{g.ia_en ? <Sig name="  bank, addr, mask" v={`${g.ia_bank}, ${g.ia_addr}, ${mask4(g.ia_mask)}`} /> : null}
         <Sig name="ib_en" v={g.ib_en} note="channel B, pending word" />{g.ib_en ? <Sig name="  bank, addr, mask" v={`${g.ib_bank}, ${g.ib_addr}, ${mask4(g.ib_mask)}`} /> : null}
-        <Sig name="k_wr_en" v={g.k_wr_en} note="kernel area" />{g.k_wr_en ? <Sig name="  bank, addr" v={`${g.k_wr_bank}, ${g.k_wr_addr}`} /> : null}
+        {g.k_wr_en !== undefined && <><Sig name="k_wr_en" v={g.k_wr_en} note="kernel area" />{g.k_wr_en ? <Sig name="  bank, addr" v={`${g.k_wr_bank}, ${g.k_wr_addr}`} /> : null}</>}
       </Section>
     </>
   )
@@ -754,7 +761,7 @@ function OutputUnit({ snap }: { snap: Snapshot }) {
         <Sig name="out_ready" v={snap.inp.out_ready} note="the host" />
       </Section>
       <Section title="Start a read">
-        <Sig name="next_word" v={`${os.next_word} of ${g.total_words}`} /><Sig name="port_taken" v={g.os_port_taken} note="weight feeder on this bank" />
+        <Sig name="next_word" v={`${os.next_word} of ${g.total_words}`} />{g.os_port_taken !== undefined && <Sig name="port_taken" v={g.os_port_taken} note="weight feeder on this bank" />}
         <Sig name="rd_en" v={g.os_rd_en} />{g.os_rd_en ? <Sig name="rd_bank, rd_addr" v={`${g.os_rd_bank}, ${g.os_rd_addr}`} /> : null}
         <Sig name="in_flight" v={os.in_flight} note="arrives next cycle" />
       </Section>
