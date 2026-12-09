@@ -1,28 +1,30 @@
 `timescale 1ns/1ps
 // =============================================================================
-// conv_accel.v  -  top module: wires the blocks together (no logic of its own)
+// conv_accel.v  -  top module (WEIGHT-STATIONARY variant): wires the blocks
 // =============================================================================
 //
-//                         +-------------------- controller --------------------+
-//                         |  job FSM + command sequencer (one command / cycle) |
-//                         +----------------------------------------------------+
-//                               | commands                  | tile info
-//                               v                           v
-//  in_data -> input_side   weight_feeder --token--> +------------+     rescale x 8
-//              |   |                                |  pe_array  | --res--> output_writer
-//              |   +--kernel--> out_ram <--weights--|   8 x 8    |              |
-//              |                  ^  |              +------------+              |
-//              +--image--> image_ram  |                   ^ pixels              |
-//                              |      |                   |                     |
-//                              +-> pixel_feeder x 8 ------+       out_ram <-----+
-//                                                                      |
-//                                                  output_side <-------+--> out_data
+//                 +---------------- controller ----------------+
+//                 | job FSM + segment sequencer                |
+//                 +--------------------------------------------+
+//                    | segment start      | psum cmds     | chunk load
+//                    v                    v               v
+//  in_data -> input_side          psum_feeder      weight_feeder
+//              |   |                   | psum           | weight tokens
+//              |   |                   v                v
+//              |   |              +--------- pe_array 8 x 8 ---------+
+//              |   |  pixels ---> |  weights stay, pixels and psums  |
+//              |   |  (8 feeders) |  move (snake of 64 PEs)          |
+//              |   |              +-----------------------------------+
+//              |   |                   | psum out (PE(7,7))
+//              |   |                   v
+//              |   +--kernel--> out_ram <---- output_writer (psums / rescaled pixels)
+//              +--image--> image_ram     |
+//                              |         +--> output_side --> out_data
+//                              +--> pixel_feeder x 8
 //
-// MEMORY (6 KB of the 8 KB allowed)
-//   image_ram : 2 x sky130_sram_2kbyte_1rw1r_32x512_8  (the whole image, row-aligned)
-//   out_ram   : 2 x sky130_sram_1kbyte_1rw1r_32x256_8  (output buffer + kernel)
-//   Flip-flops hold only the working set: PE registers, feeder words, pipeline
-//   and control registers.
+// MEMORY (6 KB of the 8 KB allowed, same macros as the base design)
+//   image_ram : 2 x sky130_sram_2kbyte_1rw1r_32x512_8  (the image, row-aligned)
+//   out_ram   : 2 x sky130_sram_1kbyte_1rw1r_32x256_8  (output ring, kernel, psums)
 // =============================================================================
 module conv_accel (
   input         clk,              // clock, rising edge
@@ -58,11 +60,14 @@ module conv_accel (
     wire [1:0]  last_word_bytes;
     wire        kernel_done, image_done, all_sent;
 
-    wire        cmd_shift, cmd_mac, cmd_first, cmd_last;
-    wire [7:0]  cmd_wi;
-    wire [6:0]  cmd_row, cmd_col;
-    wire [6:0]  tile_r0, tile_c0;
-    wire        tile_last_in_band, tile_last_band;
+    wire        wl_start, wl_busy;
+    wire [1:0]  wl_ci;
+    wire        fd_start;
+    wire [6:0]  fd_ra;
+    wire [1:0]  fd_v0w;
+    wire        cmd_v, cmd_v2, cmd_b, cmd_rd, cmd_f, cmd_sw;
+    wire [5:0]  cmd_m;
+    wire        parity, split;
 
     controller u_ctrl (
         .clk (clk), .rst_n (rst_n),
@@ -76,18 +81,16 @@ module conv_accel (
         .load_kernel (load_kernel), .load_image (load_image), .out_active (out_active),
         .kernel_done (kernel_done), .image_done (image_done),
         .words_sent (words_sent), .all_sent (all_sent),
-        .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
-        .cmd_last (cmd_last), .cmd_wi (cmd_wi), .cmd_row (cmd_row), .cmd_col (cmd_col),
-        .tile_r0 (tile_r0), .tile_c0 (tile_c0),
-        .tile_last_in_band (tile_last_in_band), .tile_last_band (tile_last_band)
+        .wl_start (wl_start), .wl_ci (wl_ci), .wl_busy (wl_busy),
+        .fd_start (fd_start), .fd_ra (fd_ra), .fd_v0w (fd_v0w),
+        .cmd_v (cmd_v), .cmd_v2 (cmd_v2), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
+        .cmd_f (cmd_f), .cmd_sw (cmd_sw),
+        .parity (parity), .split (split)
     );
 
     // =========================================================================
-    // Input side: kernel -> out_ram (kernel area), image -> image_ram
+    // Input side: kernel rows -> out_ram (kernel area), image rows -> image_ram
     // =========================================================================
-    wire        k_wr_en, k_wr_bank;
-    wire [7:0]  k_wr_addr;
-    wire [31:0] k_wr_data;
     wire        ia_en, ia_bank, ib_en, ib_bank;
     wire [8:0]  ia_addr, ib_addr;
     wire [31:0] ia_data, ib_data;
@@ -96,10 +99,8 @@ module conv_accel (
     input_side u_in (
         .clk (clk), .rst_n (rst_n), .job_accept (job_accept),
         .load_kernel (load_kernel), .load_image (load_image),
-        .n (n), .kernel_words (kernel_words), .image_words (image_words),
+        .n (n), .k (k), .kernel_words (kernel_words), .image_words (image_words),
         .in_data (in_data), .in_valid (in_valid), .in_ready (in_ready),
-        .k_wr_en (k_wr_en), .k_wr_bank (k_wr_bank), .k_wr_addr (k_wr_addr),
-        .k_wr_data (k_wr_data),
         .ia_en (ia_en), .ia_bank (ia_bank), .ia_addr (ia_addr), .ia_data (ia_data),
         .ia_mask (ia_mask),
         .ib_en (ib_en), .ib_bank (ib_bank), .ib_addr (ib_addr), .ib_data (ib_data),
@@ -108,34 +109,34 @@ module conv_accel (
     );
 
     // =========================================================================
-    // Pixel feeders: a chain of 8, each one cycle later than the one above
+    // Pixel feeders: a chain of 8, each 8 cycles later than the one above
     // =========================================================================
-    // command entering feeder i: shift at bit i, row/col at [7*i +: 7]
-    // (entry 8 is what the last feeder passes on; it is unused)
-    wire [8:0]      chain_shift;
-    wire [9*7-1:0]  chain_row;
-    wire [9*7-1:0]  chain_col;
-
+    wire [8:0]      ch_start;
+    wire [9*7-1:0]  ch_ra;
+    wire [9*2-1:0]  ch_v0w;
     wire [7:0]      px_rd_en, px_rd_bank;
     wire [8*9-1:0]  px_rd_addr;
     wire [8*8-1:0]  feeder_px;
     wire [31:0]     img_p0_bank0, img_p0_bank1, img_p1_bank0, img_p1_bank1;
 
-    assign chain_shift[0] = cmd_shift;
-    assign chain_row[6:0] = cmd_row;
-    assign chain_col[6:0] = cmd_col;
+    assign ch_start[0]  = fd_start;
+    assign ch_ra[6:0]   = fd_ra;
+    assign ch_v0w[1:0]  = fd_v0w;
 
+    // split mode (K <= 4): feeders 4..7 serve the second half of the snake,
+    // rows r+2.., and start together with feeder 0 (feeder 4 adds ROW = 4,
+    // so it gets r - 2).
     genvar f;
     generate
         for (f = 0; f < 8; f = f + 1) begin : feeder
+            wire       st_in  = (f == 4 && split) ? fd_start     : ch_start[f];
+            wire [6:0] ra_in  = (f == 4 && split) ? fd_ra - 7'd2 : ch_ra[7*f +: 7];
+            wire [1:0] v0w_in = (f == 4 && split) ? fd_v0w       : ch_v0w[2*f +: 2];
             pixel_feeder #(.ROW(f)) u_feeder (
-                .clk (clk), .rst_n (rst_n),
-                .cmd_shift  (chain_shift[f]),
-                .cmd_row    (chain_row[7*f +: 7]),
-                .cmd_col    (chain_col[7*f +: 7]),
-                .next_shift (chain_shift[f+1]),
-                .next_row   (chain_row[7*(f+1) +: 7]),
-                .next_col   (chain_col[7*(f+1) +: 7]),
+                .clk (clk), .rst_n (rst_n), .n (n),
+                .start_in (st_in), .ra_in (ra_in), .v0w_in (v0w_in),
+                .start_out (ch_start[f+1]), .ra_q (ch_ra[7*(f+1) +: 7]),
+                .v0w_q (ch_v0w[2*(f+1) +: 2]),
                 .rd_en (px_rd_en[f]), .rd_bank (px_rd_bank[f]),
                 .rd_addr (px_rd_addr[9*f +: 9]),
                 // feeders 0..3 read through port 0, feeders 4..7 through port 1
@@ -148,99 +149,99 @@ module conv_accel (
 
     image_ram u_img (
         .clk (clk),
-        .wa_en (ia_en), .wa_bank (ia_bank), .wa_addr (ia_addr), .wa_data (ia_data),
-        .wa_mask (ia_mask),
-        .wb_en (ib_en), .wb_bank (ib_bank), .wb_addr (ib_addr), .wb_data (ib_data),
-        .wb_mask (ib_mask),
+        .wa_en (ia_en && load_image), .wa_bank (ia_bank), .wa_addr (ia_addr),
+        .wa_data (ia_data), .wa_mask (ia_mask),
+        .wb_en (ib_en && load_image), .wb_bank (ib_bank), .wb_addr (ib_addr),
+        .wb_data (ib_data), .wb_mask (ib_mask),
         .rd_en (px_rd_en), .rd_bank (px_rd_bank), .rd_addr (px_rd_addr),
         .p0_dout_bank0 (img_p0_bank0), .p0_dout_bank1 (img_p0_bank1),
         .p1_dout_bank0 (img_p1_bank0), .p1_dout_bank1 (img_p1_bank1)
     );
 
     // =========================================================================
-    // Weight feeder: command -> token for the top row of the array
+    // Psum feeder and weight feeder (both read port 1 of the output RAM)
     // =========================================================================
-    wire        wt_rd_en, wt_rd_bank;
-    wire [7:0]  wt_rd_addr;
     wire [31:0] out_p1_bank0, out_p1_bank1;
+    wire        ps_rd_en, ps_rd_bank, wt_rd_en, wt_rd_bank;
+    wire [7:0]  ps_rd_addr, wt_rd_addr;
+    wire [23:0] in_p;
+    wire        in_pv, in_pf, in_sw, in2_pv;
     wire [7:0]  tok_w;
-    wire        tok_shift, tok_mac, tok_first, tok_last;
+    wire [5:0]  tok_tag;
+    wire        tok_v;
+
+    psum_feeder u_pfeed (
+        .clk (clk), .rst_n (rst_n),
+        .cmd_v (cmd_v), .cmd_v2 (cmd_v2), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
+        .cmd_f (cmd_f), .cmd_sw (cmd_sw),
+        .rd_en (ps_rd_en), .rd_bank (ps_rd_bank), .rd_addr (ps_rd_addr),
+        .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
+        .p (in_p), .pv (in_pv), .pf (in_pf), .sw (in_sw), .pv2 (in2_pv)
+    );
 
     weight_feeder u_wfeed (
-        .clk (clk), .rst_n (rst_n),
-        .cmd_shift (cmd_shift), .cmd_mac (cmd_mac), .cmd_first (cmd_first),
-        .cmd_last (cmd_last), .cmd_wi (cmd_wi),
+        .clk (clk), .rst_n (rst_n), .k (k), .split (split),
+        .start (wl_start), .ci (wl_ci), .busy (wl_busy),
+        .psum_rd_en (ps_rd_en), .psum_rd_bank (ps_rd_bank),
         .rd_en (wt_rd_en), .rd_bank (wt_rd_bank), .rd_addr (wt_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
-        .tok_w (tok_w), .tok_shift (tok_shift), .tok_mac (tok_mac),
-        .tok_first (tok_first), .tok_last (tok_last)
+        .tok_w (tok_w), .tok_tag (tok_tag), .tok_v (tok_v)
     );
 
     // =========================================================================
     // The 8 x 8 array
     // =========================================================================
-    wire [8*24-1:0] top_res;
-    wire            top_res_valid;
+    wire [23:0] out_p, mid_p;
+    wire        out_pv, out_pf, mid_pv, mid_pf;
 
     pe_array u_array (
         .clk (clk), .rst_n (rst_n),
-        .top_w (tok_w), .top_shift (tok_shift), .top_mac (tok_mac),
-        .top_first (tok_first), .top_last (tok_last),
         .feeder_px (feeder_px),
-        .top_res (top_res), .top_res_valid (top_res_valid)
+        .in_p (in_p), .in_pv (in_pv), .in_pf (in_pf), .in_sw (in_sw),
+        .split (split), .in2_pv (in2_pv),
+        .mid_p (mid_p), .mid_pv (mid_pv), .mid_pf (mid_pf),
+        .in_wt (tok_w), .in_tag (tok_tag), .in_wv (tok_v),
+        .out_p (out_p), .out_pv (out_pv), .out_pf (out_pf)
     );
 
     // =========================================================================
-    // Output stage: 8 rescalers (one per column) -> output writer
+    // Output writer: psums for the next chunk, or rescaled output pixels
     // =========================================================================
-    wire [7:0]  row_valid_col;
-    wire [63:0] row_pixels;
-
-    genvar c;
-    generate
-        for (c = 0; c < 8; c = c + 1) begin : rescaler
-            rescale u_rescale (
-                .clk (clk), .rst_n (rst_n),
-                .valid_in (top_res_valid), .acc (top_res[24*c +: 24]),
-                .scale (scale), .shift (shift),
-                .valid_out (row_valid_col[c]), .pixel (row_pixels[8*c +: 8])
-            );
-        end
-    endgenerate
-
-    wire        wa_en, wa_bank, wb_en, wb_bank;
-    wire [7:0]  wa_addr, wb_addr;
-    wire [31:0] wa_data, wb_data;
-    wire [3:0]  wa_mask, wb_mask;
+    wire        c0_en, c1_en;
+    wire [7:0]  c0_addr, c1_addr;
+    wire [31:0] c0_data, c1_data;
+    wire [3:0]  c0_mask, c1_mask;
 
     output_writer u_writer (
-        .clk (clk), .rst_n (rst_n), .job_accept (job_accept),
-        .wout (wout), .total_words (total_words),
-        .tile_r0 (tile_r0), .tile_c0 (tile_c0),
-        .tile_last_in_band (tile_last_in_band), .tile_last_band (tile_last_band),
-        .row_valid (row_valid_col[0]), .row_pixels (row_pixels),
-        .wa_en (wa_en), .wa_bank (wa_bank), .wa_addr (wa_addr), .wa_data (wa_data),
-        .wa_mask (wa_mask),
-        .wb_en (wb_en), .wb_bank (wb_bank), .wb_addr (wb_addr), .wb_data (wb_data),
-        .wb_mask (wb_mask),
+        .clk (clk), .rst_n (rst_n), .init (load_kernel || load_image),
+        .split (split),
+        .wout (wout), .total_words (total_words), .scale (scale), .shift (shift),
+        .p0 (mid_p), .pv0 (mid_pv), .pf0 (mid_pf),
+        .p1 (out_p), .pv1 (out_pv), .pf1 (out_pf), .parity (parity),
+        .c0_en (c0_en), .c0_addr (c0_addr), .c0_data (c0_data), .c0_mask (c0_mask),
+        .c1_en (c1_en), .c1_addr (c1_addr), .c1_data (c1_data), .c1_mask (c1_mask),
         .words_ready (words_ready)
     );
 
     // =========================================================================
-    // Output RAM: port 0 = kernel writes (loading) or result writes (computing)
+    // Output RAM: port 0 = kernel rows (loading) or writer (computing)
     // =========================================================================
     wire        os_rd_en, os_rd_bank;
     wire [7:0]  os_rd_addr;
 
     out_ram u_out_ram (
         .clk (clk),
-        .wa_en   (k_wr_en ? 1'b1      : wa_en),
-        .wa_bank (k_wr_en ? k_wr_bank : wa_bank),
-        .wa_addr (k_wr_en ? k_wr_addr : wa_addr),
-        .wa_data (k_wr_en ? k_wr_data : wa_data),
-        .wa_mask (k_wr_en ? 4'b1111   : wa_mask),
-        .wb_en (wb_en), .wb_bank (wb_bank), .wb_addr (wb_addr), .wb_data (wb_data),
-        .wb_mask (wb_mask),
+        .wa_en   (load_kernel ? ia_en        : c0_en),
+        .wa_bank (load_kernel ? ia_bank      : 1'b0),
+        .wa_addr (load_kernel ? ia_addr[7:0] : c0_addr),
+        .wa_data (load_kernel ? ia_data      : c0_data),
+        .wa_mask (load_kernel ? ia_mask      : c0_mask),
+        .wb_en   (load_kernel ? ib_en        : c1_en),
+        .wb_bank (load_kernel ? ib_bank      : 1'b1),
+        .wb_addr (load_kernel ? ib_addr[7:0] : c1_addr),
+        .wb_data (load_kernel ? ib_data      : c1_data),
+        .wb_mask (load_kernel ? ib_mask      : c1_mask),
+        .ps_rd_en (ps_rd_en), .ps_rd_bank (ps_rd_bank), .ps_rd_addr (ps_rd_addr),
         .wt_rd_en (wt_rd_en), .wt_rd_bank (wt_rd_bank), .wt_rd_addr (wt_rd_addr),
         .os_rd_en (os_rd_en), .os_rd_bank (os_rd_bank), .os_rd_addr (os_rd_addr),
         .p1_dout_bank0 (out_p1_bank0), .p1_dout_bank1 (out_p1_bank1)
@@ -249,11 +250,15 @@ module conv_accel (
     // =========================================================================
     // Output side: words in order -> out_data / out_valid
     // =========================================================================
+    wire [1:0] port_busy;
+    assign port_busy[0] = (ps_rd_en && !ps_rd_bank) || (wt_rd_en && !wt_rd_bank);
+    assign port_busy[1] = (ps_rd_en &&  ps_rd_bank) || (wt_rd_en &&  wt_rd_bank);
+
     output_side u_out (
         .clk (clk), .rst_n (rst_n), .job_accept (job_accept), .active (out_active),
         .total_words (total_words), .last_word_bytes (last_word_bytes),
         .words_ready (words_ready),
-        .weight_rd_en (wt_rd_en), .weight_rd_bank (wt_rd_bank),
+        .port_busy (port_busy),
         .rd_en (os_rd_en), .rd_bank (os_rd_bank), .rd_addr (os_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
         .out_data (out_data), .out_valid (out_valid), .out_ready (out_ready),

@@ -1,116 +1,164 @@
 `timescale 1ns/1ps
 // =============================================================================
-// pixel_feeder.v  -  supplies one pixel per shift to the right edge of ONE row
+// pixel_feeder.v  -  supplies the pixels of one array row (two streams)
 // =============================================================================
 //
-// There are 8 feeders, one per array row. Feeder i streams image row
-//     R = r0 + u + i                     (r0: tile row, u: kernel row)
-// columns c0, c0+1, c0+2, ... into PE(i,7), one pixel per "shift" token.
+// WHAT ROW i NEEDS (see pe_array.v)
+//   A segment computes two output rows at once, interleaved cycle by cycle:
+//     stream A (even cycles): output row r,   image row  R_A = r + u0 + i
+//     stream B (odd  cycles): output row r+1, image row  R_B = R_A + 1
+//   Each stream walks the columns v0, v0+1, v0+2, ...: one pixel every
+//   2 cycles, so the feeder hands the array one pixel per cycle (A, B, A, ...).
 //
-// THE COMMAND CHAIN (how feeder i gets its skew)
-//   The controller issues one command per cycle: {shift, row = r0+u, col}.
-//   Feeder 0 receives it directly; every feeder registers it and passes it to
-//   the next feeder, so feeder i sees the command exactly i cycles later -
-//   the same i cycles the token needs to reach array row i.
+// THE LOCAL CLOCK tc
+//   The controller sends a start pulse (and the segment: r + u0, v0) to
+//   feeder 0. Every feeder passes pulse and segment to the next feeder
+//   8 cycles later: the psum needs 8 cycles to cross one array row, so row
+//   i runs exactly like row 0, 8*i cycles later. On the pulse, tc restarts
+//   at 0; everything below is a function of tc only.
+//     - pixel output : stream b, lane l of a word is put on 'pixel' in the
+//                      cycle after tc = 1 + b + 2l (mod 8)
+//     - word reads   : stream b reads word tc/8 of its row when
+//                      tc mod 8 = (b + 2*(i mod 4) + 2) mod 8
+//   Segments always last a multiple of 8 cycles, so the rhythm never breaks.
 //
-// THREE-STAGE PIPELINE PER FEEDER (S0 -> S1 -> S2)
-//   The SRAM macro answers one cycle after a read, and its output turns to X
-//   shortly after the next clock edge (see the PDK model), so the word is
-//   caught in a register (word_q) on that edge.
+// TWO WORDS PER STREAM (cur, nxt)
+//   A read lands in nxt; when lane 0 is due, nxt moves to cur. With the
+//   spare register the read may happen at ANY cycle of an 8-cycle window,
+//   so each feeder reads at its OWN fixed phase:
+//     feeders 0..3 use port 0, feeders 4..7 port 1 of the image RAM, and in
+//     each group feeder (i mod 4), stream b owns phase 2*(i mod 4)+b+2.
+//   At most one read per port per cycle: no conflict, no arbitration.
 //
-//     S0  command arrives. If this pixel is lane 0 of a word, start a read:
-//         bank = R mod 2, address = (R / 2) * 16 + col / 4.
-//     S1  the SRAM is reading. On the edge at the end of S1: word_q <= dout.
-//     S2  pixel = byte 'lane' of word_q  ->  PE(i,7) loads it on this edge,
-//         together with the token entering row i.
-//
-//   Lanes 1..3 of a word need no read: the word stays in word_q.
-//
-// WHY THE READS NEVER COLLIDE
-//   Every pixel stream starts on column c0 (a multiple of 8, so lane 0) and
-//   on a cycle that is a multiple of 4 (the controller pads each stream to a
-//   multiple of 4 tokens). So feeder i only ever reads on cycles = i (mod 4),
-//   and two feeders read in the same cycle only if they are i and i+4.
-//   Feeders 0..3 use SRAM port 0, feeders 4..7 use port 1: never a conflict.
+// THE SRAM (same as the base design)
+//   pixel (R, C) -> bank R mod 2, address (R/2)*16 + C/4, byte C mod 4.
+//   Read in cycle t, data valid in t+1 and registered in image_ram.v at the
+//   end of t+1, caught in nxt at the end of t+2 (still before lane 0 is due:
+//   reads happen at tc <= 8w'+6+b, lane 0 of word w' leaves at 8w'+9+b).
+//   Bytes outside the image (row >= N or column >= N) are replaced by 0:
+//   they only meet weights 0 or invalid psums, and must not be X.
 // =============================================================================
 module pixel_feeder #(
-    parameter ROW = 0                      // which array row this feeder serves
+    parameter ROW = 0                       // which array row this feeder serves
 ) (
     input             clk,
     input             rst_n,
+    input      [6:0]  n,                    // N (image size)
 
-    // ---- command for this row (already delayed by ROW cycles) ---------------
-    input             cmd_shift,
-    input      [6:0]  cmd_row,              // r0 + u   (this feeder adds ROW)
-    input      [6:0]  cmd_col,              // c0 + idx
+    // ---- segment start, from the previous feeder (or the controller) ------
+    input             start_in,
+    input      [6:0]  ra_in,                // r + u0
+    input      [1:0]  v0w_in,               // v0 / 4  (0 or 2)
 
-    // ---- the same command, one cycle later, for the next feeder -------------
-    output reg        next_shift,
-    output reg [6:0]  next_row,
-    output reg [6:0]  next_col,
+    // ---- the same, 8 cycles later, for the next feeder -----------------------
+    output            start_out,
+    output reg [6:0]  ra_q,
+    output reg [1:0]  v0w_q,
 
-    // ---- read request to the image RAM (stage S0) ----------------------------
+    // ---- read request to the image RAM ---------------------------------------
     output            rd_en,
-    output            rd_bank,              // image row R mod 2
-    output     [8:0]  rd_addr,              // word inside that bank
-
-    // ---- read data from this feeder's port of both banks (stage S1) ---------
+    output            rd_bank,
+    output     [8:0]  rd_addr,
     input      [31:0] dout_bank0,
     input      [31:0] dout_bank1,
 
-    // ---- pixel for PE(ROW,7) (stage S2) --------------------------------------
-    output     [7:0]  pixel
+    // ---- pixel for the row's edge PE -----------------------------------------
+    output reg [7:0]  pixel
 );
 
-    // -------------------------------------------------------------------------
-    // S0: address of the pixel this command asks for
-    // -------------------------------------------------------------------------
-    wire [6:0] image_row = cmd_row + ROW;           // R = r0 + u + i
-    wire [1:0] lane      = cmd_col[1:0];            // byte inside the word
-
-    // Image rows are stored word-aligned, 16 words (64 pixels) per row,
-    // even rows in bank 0 and odd rows in bank 1.
-    // (Rows/columns past the image only feed PEs whose results are discarded,
-    //  so the address may simply wrap.)
-    assign rd_en   = cmd_shift && (lane == 2'd0);   // a new word is needed
-    assign rd_bank = image_row[0];
-    assign rd_addr = {image_row[6:1], 4'b0000} + cmd_col[6:2];
+    localparam [2:0] PH_A = (2*(ROW % 4) + 2) % 8;     // read phase of stream A
+    localparam [2:0] PH_B = (2*(ROW % 4) + 3) % 8;     // read phase of stream B
 
     // -------------------------------------------------------------------------
-    // S1 and S2 registers
+    // start pulse delay line (8 cycles) and the local clock
     // -------------------------------------------------------------------------
-    reg        s1_read;                             // a read was started in S0
-    reg        s1_bank;
-    reg [1:0]  s1_lane;
-    reg [1:0]  s2_lane;
-    reg [31:0] word_q;                              // the 4 pixels being fed
+    reg [7:0] dly;
+    reg [7:0] tc;                           // 255 = idle (saturated)
+
+    assign start_out = dly[7];
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            s1_read    <= 1'b0;
-            next_shift <= 1'b0;
+            dly <= 8'd0;
+            tc  <= 8'd255;
         end else begin
-            s1_read    <= rd_en;
-            next_shift <= cmd_shift;
+            dly <= {dly[6:0], start_in};
+            if (start_in)
+                tc <= 8'd0;
+            else if (tc != 8'd255)
+                tc <= tc + 8'd1;
         end
     end
 
     always @(posedge clk) begin
-        // pass the command on to the feeder of the next row
-        next_row <= cmd_row;
-        next_col <= cmd_col;
-
-        // S0 -> S1
-        s1_bank  <= rd_bank;
-        s1_lane  <= lane;
-
-        // S1 -> S2: catch the SRAM word on the only edge where it is valid
-        if (s1_read)
-            word_q <= s1_bank ? dout_bank1 : dout_bank0;
-        s2_lane <= s1_lane;
+        if (start_in) begin
+            ra_q  <= ra_in;
+            v0w_q <= v0w_in;
+        end
     end
 
-    // S2: pick the byte (pixel p sits in bits 8*(p mod 4) + 7 .. 8*(p mod 4))
-    assign pixel = word_q[8*s2_lane +: 8];
+    // -------------------------------------------------------------------------
+    // word reads at this feeder's own phases
+    // -------------------------------------------------------------------------
+    wire       active = (tc[7:3] != 5'd31);
+    wire       rd_a   = active && (tc[2:0] == PH_A);
+    wire       rd_b   = active && (tc[2:0] == PH_B);
+    wire [6:0] img_row = ra_q + ROW + {6'd0, rd_b};     // R_A or R_B
+    wire [5:0] word    = {4'd0, v0w_q} + {1'b0, tc[7:3]}; // word of the row (unwrapped)
+
+    assign rd_en   = rd_a || rd_b;
+    assign rd_bank = img_row[0];
+    assign rd_addr = {img_row[5:1], word[3:0]};
+
+    reg        s1_read, s1_b, s1_bank, s1_rowok;
+    reg [7:0]  s1_col;                       // column of byte 0 of the word
+    reg        s2_read, s2_b, s2_bank, s2_rowok;
+    reg [7:0]  s2_col;
+    reg [31:0] nxt_a, nxt_b, cur_a, cur_b;
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin s1_read <= 1'b0;  s2_read <= 1'b0; end
+        else        begin s1_read <= rd_en; s2_read <= s1_read; end
+    end
+
+    // the word with every byte outside the image set to 0
+    wire [31:0] dout = s2_bank ? dout_bank1 : dout_bank0;
+    reg  [31:0] masked;
+    integer l;
+    always @* begin
+        for (l = 0; l < 4; l = l + 1)
+            masked[8*l +: 8] = (s2_rowok && (s2_col + l < {1'b0, n})) ? dout[8*l +: 8] : 8'd0;
+    end
+
+    // -------------------------------------------------------------------------
+    // pixel output: stream b, lane l in the cycle after tc = 1 + b + 2l (mod 8)
+    // -------------------------------------------------------------------------
+    wire [2:0] v      = tc[2:0] - 3'd1;
+    wire       out_b  = v[0];
+    wire [1:0] out_l  = v[2:1];
+
+    always @(posedge clk) begin
+        s1_b     <= rd_b;
+        s1_bank  <= rd_bank;
+        s1_rowok <= (img_row < n);
+        s1_col   <= {word, 2'b00};
+        s2_b     <= s1_b;
+        s2_bank  <= s1_bank;
+        s2_rowok <= s1_rowok;
+        s2_col   <= s1_col;
+
+        if (s2_read) begin
+            if (s2_b) nxt_b <= masked;
+            else      nxt_a <= masked;
+        end
+
+        if (out_l == 2'd0) begin
+            pixel <= out_b ? nxt_b[7:0] : nxt_a[7:0];
+            if (out_b) cur_b <= nxt_b;
+            else       cur_a <= nxt_a;
+        end else begin
+            pixel <= out_b ? cur_b[8*out_l +: 8] : cur_a[8*out_l +: 8];
+        end
+    end
 
 endmodule

@@ -1,140 +1,151 @@
 `timescale 1ns/1ps
 // =============================================================================
-// pe_array.v  -  the 8 x 8 systolic array (64 identical PEs, neighbours only)
+// pe_array.v  -  the 8 x 8 weight-stationary array (64 identical PEs)
 // =============================================================================
 //
-// MAPPING (output-stationary, one 8x8 output tile at a time)
-//   PE(i,j)  (row i = 0..7 top to bottom, column j = 0..7 left to right)
-//   accumulates the output pixel  out[r0+i][c0+j]  of the tile at (r0, c0):
+// THE SNAKE (path of the partial sums and of the weight tokens)
+//   Snake position s = 8*i + p   (array row i, position p along that row).
+//   Even rows run right-to-left, odd rows left-to-right:
 //
-//       out[r0+i][c0+j] = sum over u,v of  I[r0+i+u][c0+j+v] * W[u][v]
+//     psum in --> (0,7)->(0,6)-> ... ->(0,0)
+//                                        |
+//                 (1,0)->(1,1)-> ... ->(1,7)
+//                                        |
+//                 (2,7)<- ...            v          ... and so on to
+//                                                   (7,7) --> psum out
 //
-// WHO TALKS TO WHOM
+//   Every link is between neighbouring PEs: along a row, or one row down
+//   at the turns. The psum enters at PE(0,7) and leaves at PE(7,7).
 //
-//         token (weight + control) enters ALL 8 top PEs, then moves down
-//            |      |      |      |      |      |      |      |
-//            v      v      v      v      v      v      v      v
-//   row 0  [PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<- pixel feeder 0
-//   row 1  [PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<- pixel feeder 1
-//    ...                         pixels move LEFT                ...
-//   row 7  [PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<- pixel feeder 7
+// THE PIXELS
+//   Row i gets the pixels of ONE image row from its feeder and moves them
+//   along the row OPPOSITE to the psum (W1 scheme): even rows enter at the
+//   left edge (column 0), odd rows at the right edge (column 7).
 //
-//   Results move UP the same columns (separate res registers) and leave from
-//   the top edge: one finished tile row every 2 cycles.
+// WHAT PE(s) HOLDS
+//   PE at snake position s = 8i + p holds W[u0+i][v0+p] of the current
+//   8x8 kernel chunk (u0, v0). A psum passes the 8 PEs of row i in 8 cycles
+//   and meets 8 consecutive pixels of image row r+u0+i there: after all 64
+//   PEs it holds the sum of one output pixel over the whole chunk.
 //
-//   Only edge PEs receive data from outside: the top row gets the token, the
-//   right column gets the pixels. Every other link is PE -> neighbour PE.
+// Only edge PEs take data from outside: PE(0,7) (psum, weight tokens),
+// the end PE of every row (pixels). PE(7,7) delivers the psum.
 //
-// THE SKEW
-//   The token reaches row i exactly i cycles after row 0, so row i does the
-//   same work as row 0, i cycles later. The pixel feeders are delayed the same
-//   way (see pixel_feeder.v), so every row stays consistent with its token.
+// SPLIT MODE (K <= 4: only 4 kernel rows)
+//   The snake is cut in two halves of 32 PEs: position 32 (PE(4,7), right
+//   edge) takes a NEW psum from outside instead of position 31's, and
+//   position 31 (PE(3,7), right edge) delivers its psum to the outside.
+//   Each half computes its own pair of output rows: 2 outputs per cycle.
+//   (The weight tokens still run through all 64 PEs.)
 //
-// FLATTENED BUSES (Verilog-2005 has no 2-D ports)
-//   PE number  n = 8*i + j.   An 8-bit value of PE n sits at  bus[8*n +: 8].
+// FLATTENED BUSES: everything indexed by snake position s.
 // =============================================================================
 module pe_array (
     input              clk,
     input              rst_n,
 
-    // ---- token entering the top row (same for all 8 columns) ----------------
-    input       [7:0]  top_w,
-    input              top_shift,
-    input              top_mac,
-    input              top_first,
-    input              top_last,
-
-    // ---- one pixel per row, entering the right-most PE of that row ----------
+    // ---- one pixel per row, entering the row's edge PE ----------------------
     input  [8*8-1:0]   feeder_px,       // row i at [8*i +: 8]
 
-    // ---- finished sums leaving the top edge (one per column) ----------------
-    output [8*24-1:0]  top_res,         // column j at [24*j +: 24]
-    output             top_res_valid    // a tile row is on top_res this cycle
+    // ---- psum entering the snake (PE(0,7)) ----------------------------------
+    input      [23:0]  in_p,
+    input              in_pv,
+    input              in_pf,
+    input              in_sw,
+
+    // ---- split mode: psum entering position 32 (PE(4,7)) --------------------
+    input              split,
+    input              in2_pv,
+
+    // ---- weight token entering the snake (PE(0,7)) --------------------------
+    input      [7:0]   in_wt,
+    input      [5:0]   in_tag,
+    input              in_wv,
+
+    // ---- psum leaving position 31 (PE(3,7)), used in split mode -------------
+    output     [23:0]  mid_p,
+    output             mid_pv,
+    output             mid_pf,
+
+    // ---- psum leaving the snake (PE(7,7)) -----------------------------------
+    output     [23:0]  out_p,
+    output             out_pv,
+    output             out_pf
 );
 
-    // -------------------------------------------------------------------------
-    // Wires between PEs. Every PE drives its own registered outputs; the
-    // neighbours just read them.
-    // -------------------------------------------------------------------------
-    wire [64*8-1:0]  w_q;               // weight register of PE n
-    wire [63:0]      shift_q, mac_q, first_q, last_q;
-    wire [64*8-1:0]  x_q;               // pixel register of PE n
-    wire [64*24-1:0] res_q;             // result register of PE n
-    wire [63:0]      res_valid_q;
+    // registered outputs of the PE at snake position s
+    wire [64*8-1:0]  x_q;
+    wire [64*24-1:0] p_q;
+    wire [63:0]      pv_q, pf_q, sw_q;
+    wire [64*8-1:0]  wt_q;
+    wire [64*6-1:0]  tag_q;
+    wire [63:0]      wv_q;
 
-    genvar i, j;
+    genvar i, p;
     generate
         for (i = 0; i < 8; i = i + 1) begin : row
-            for (j = 0; j < 8; j = j + 1) begin : col
+            for (p = 0; p < 8; p = p + 1) begin : pos
+                localparam S = 8*i + p;
 
-                // ---- where this PE's inputs come from -----------------------
-                wire [7:0]  w_in;
-                wire        shift_in, mac_in, first_in, last_in;
                 wire [7:0]  x_in;
-                wire [23:0] res_in;
-                wire        res_valid_in;
+                wire [23:0] p_in;
+                wire        pv_in, pf_in, sw_in;
+                wire [7:0]  wt_in;
+                wire [5:0]  tag_in;
+                wire        wv_in;
 
-                // token: from the top edge for row 0, else from the PE above
-                if (i == 0) begin : token_from_top
-                    assign w_in     = top_w;
-                    assign shift_in = top_shift;
-                    assign mac_in   = top_mac;
-                    assign first_in = top_first;
-                    assign last_in  = top_last;
-                end else begin : token_from_above
-                    assign w_in     = w_q    [8*(8*(i-1)+j) +: 8];
-                    assign shift_in = shift_q[8*(i-1)+j];
-                    assign mac_in   = mac_q  [8*(i-1)+j];
-                    assign first_in = first_q[8*(i-1)+j];
-                    assign last_in  = last_q [8*(i-1)+j];
-                end
-
-                // pixel: from the row's feeder for column 7, else from the right PE
-                if (j == 7) begin : pixel_from_feeder
+                // pixel: from the feeder at p = 7, else from position p+1
+                if (p == 7) begin : px_edge
                     assign x_in = feeder_px[8*i +: 8];
-                end else begin : pixel_from_right
-                    assign x_in = x_q[8*(8*i+j+1) +: 8];
+                end else begin : px_next
+                    assign x_in = x_q[8*(S+1) +: 8];
                 end
 
-                // result chain: nothing below row 7, else from the PE below
-                if (i == 7) begin : res_from_nothing
-                    assign res_in       = 24'd0;
-                    assign res_valid_in = 1'b0;
-                end else begin : res_from_below
-                    assign res_in       = res_q[24*(8*(i+1)+j) +: 24];
-                    assign res_valid_in = res_valid_q[8*(i+1)+j];
+                // psum and weight token: from the outside at s = 0,
+                // else from snake position s - 1 (a neighbour)
+                if (S == 0) begin : snake_in
+                    assign p_in   = in_p;   assign pv_in = in_pv;
+                    assign pf_in  = in_pf;  assign sw_in = in_sw;
+                    assign wt_in  = in_wt;  assign tag_in = in_tag;
+                    assign wv_in  = in_wv;
+                end else if (S == 32) begin : snake_mid
+                    // split mode: a new psum enters the second half here
+                    assign p_in   = split ? 24'd0  : p_q[24*31 +: 24];
+                    assign pv_in  = split ? in2_pv : pv_q[31];
+                    assign pf_in  = split ? in_pf  : pf_q[31];
+                    assign sw_in  = split ? in_sw  : sw_q[31];
+                    assign wt_in  = wt_q[8*31 +: 8];
+                    assign tag_in = tag_q[6*31 +: 6];
+                    assign wv_in  = wv_q[31];
+                end else begin : snake_prev
+                    assign p_in   = p_q[24*(S-1) +: 24];
+                    assign pv_in  = pv_q[S-1];
+                    assign pf_in  = pf_q[S-1];
+                    assign sw_in  = sw_q[S-1];
+                    assign wt_in  = wt_q[8*(S-1) +: 8];
+                    assign tag_in = tag_q[6*(S-1) +: 6];
+                    assign wv_in  = wv_q[S-1];
                 end
 
                 pe u_pe (
-                    .clk          (clk),
-                    .rst_n        (rst_n),
-                    .w_in         (w_in),
-                    .shift_in     (shift_in),
-                    .mac_in       (mac_in),
-                    .first_in     (first_in),
-                    .last_in      (last_in),
-                    .x_in         (x_in),
-                    .res_in       (res_in),
-                    .res_valid_in (res_valid_in),
-                    .w_q          (w_q    [8*(8*i+j) +: 8]),
-                    .shift_q      (shift_q[8*i+j]),
-                    .mac_q        (mac_q  [8*i+j]),
-                    .first_q      (first_q[8*i+j]),
-                    .last_q       (last_q [8*i+j]),
-                    .x_q          (x_q    [8*(8*i+j) +: 8]),
-                    .res_q        (res_q  [24*(8*i+j) +: 24]),
-                    .res_valid_q  (res_valid_q[8*i+j])
+                    .clk (clk), .rst_n (rst_n),
+                    .x_in (x_in), .x_q (x_q[8*S +: 8]),
+                    .p_in (p_in), .pv_in (pv_in), .pf_in (pf_in), .sw_in (sw_in),
+                    .p_q (p_q[24*S +: 24]), .pv_q (pv_q[S]), .pf_q (pf_q[S]),
+                    .sw_q (sw_q[S]),
+                    .wt_in (wt_in), .tag_in (tag_in), .wv_in (wv_in),
+                    .wt_q (wt_q[8*S +: 8]), .tag_q (tag_q[6*S +: 6]), .wv_q (wv_q[S])
                 );
             end
         end
-
-        // ---- the top row's result registers are the array's result output ---
-        for (j = 0; j < 8; j = j + 1) begin : top_out
-            assign top_res[24*j +: 24] = res_q[24*j +: 24];      // PE(0,j)
-        end
     endgenerate
 
-    // all columns run in lock-step, so column 0's valid bit speaks for the row
-    assign top_res_valid = res_valid_q[0];
+    assign mid_p  = p_q[24*31 +: 24];
+    assign mid_pv = pv_q[31];
+    assign mid_pf = pf_q[31];
+
+    assign out_p  = p_q[24*63 +: 24];
+    assign out_pv = pv_q[63];
+    assign out_pf = pf_q[63];
 
 endmodule

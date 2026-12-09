@@ -275,6 +275,10 @@ module tb_conv_accel;
     $fclose(fo);
     $display("[TB] %0s: %0d of %0d jobs done, %0d interface errors -> %0s", tname,
              (n_done < njobs) ? n_done : njobs, njobs, nerr, oname);
+    // team addition (stdout only, .out format unchanged): batch total cycles,
+    // first acceptance -> last done, the measure of the overlapped-jobs bonus
+    if (n_done >= njobs)
+      $display("[TB] %0s: batch cycles %0d", tname, done_cycle[njobs-1] - acc_cycle[0]);
     $finish;
   end
 endmodule

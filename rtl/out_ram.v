@@ -1,20 +1,24 @@
 `timescale 1ns/1ps
 // =============================================================================
-// out_ram.v  -  2 KB output buffer + kernel store: two sky130 1 KB macros (32 x 256)
+// out_ram.v  -  2 KB output buffer + kernel + psums: two sky130 1 KB macros (32 x 256)
 // =============================================================================
 //
-// LAYOUT (word-interleaved: global word w -> bank w mod 2, address w/2)
+// LAYOUT
 //   addresses   0..127 of each bank : circular output buffer, 256 words
-//                                     = 1024 output pixels (two bands of 8 rows)
-//   addresses 128..159 of each bank : the kernel, 64 words = 256 weights
+//                                     (word w -> bank w mod 2, address w/2)
+//                                     = 1024 output pixels
+//   addresses 128..159 of each bank : the kernel, row-aligned (input_side.v)
+//   addresses 160..215 of each bank : psums between kernel chunks (K > 8):
+//                                     stream A in bank 0, stream B in bank 1,
+//                                     one 24-bit psum per word, column m at 160+m
 //
 // PORTS OF EACH MACRO (sky130_sram_1kbyte_1rw1r_32x256_8)
-//   port 0 (read/write): writes only - kernel words while loading,
-//                        result words while computing (2 write channels:
-//                        the two channels always target different banks)
-//   port 1 (read only) : weight reads (priority) and output-side reads
-//                        (the output side never asks for a bank the weight
-//                        feeder is using in the same cycle)
+//   port 0 (read/write): writes only - kernel rows while loading (2 channels,
+//                        always different banks), psums / output pixels
+//                        while computing (channel A only)
+//   port 1 (read only) : psum reads (first priority), weight reads (second),
+//                        output-side reads (last; the lower ones see the
+//                        higher requests and wait for a free cycle)
 //
 // Same SRAM conventions as image_ram.v (csb/web active low, 1-cycle read).
 // =============================================================================
@@ -34,6 +38,9 @@ module out_ram (
     input      [3:0]   wb_mask,
 
     // ---- read requests (port 1) -----------------------------------------------
+    input              ps_rd_en,            // psum feeder
+    input              ps_rd_bank,
+    input      [7:0]   ps_rd_addr,
     input              wt_rd_en,            // weight feeder
     input              wt_rd_bank,
     input      [7:0]   wt_rd_addr,
@@ -71,8 +78,10 @@ module out_ram (
                 p0_mask[4*b +: 4] = wb_mask;
             end
 
-            // port 1: weight read first, otherwise the output side
-            if (wt_rd_en && wt_rd_bank == b) begin
+            // port 1: psum read first, then weight read, then the output side
+            if (ps_rd_en && ps_rd_bank == b) begin
+                p1_csb[b] = 1'b0;  p1_addr[8*b +: 8] = ps_rd_addr;
+            end else if (wt_rd_en && wt_rd_bank == b) begin
                 p1_csb[b] = 1'b0;  p1_addr[8*b +: 8] = wt_rd_addr;
             end else if (os_rd_en && os_rd_bank == b) begin
                 p1_csb[b] = 1'b0;  p1_addr[8*b +: 8] = os_rd_addr;

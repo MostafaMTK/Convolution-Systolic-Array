@@ -1,117 +1,97 @@
 `timescale 1ns/1ps
 // =============================================================================
-// pe.v  -  one Processing Element (PE) of the 8x8 output-stationary array
+// pe.v  -  one Processing Element (PE) of the 8x8 WEIGHT-STATIONARY array
 // =============================================================================
 //
-// WHAT IT COMPUTES
-//   Each PE owns ONE output pixel of the current 8x8 output tile and keeps its
-//   running sum (acc) inside the PE: this is the "output-stationary" dataflow.
+// WHAT STAYS, WHAT MOVES  (Figure 8 of the handout, "weight-stationary")
+//   The PE keeps ONE weight (w_act). Pixels and partial sums move through it:
 //
-//       acc  <-  acc + x * w        (one multiply-accumulate per MAC token)
+//       p_out = p_in + w * x                 (one MAC per cycle)
 //
-// WHAT MOVES THROUGH IT (neighbours only, one hop per clock)
+//                        x_in (pixel, from the PE "upstream" in this row)
+//                         |
+//            p_in  --> [  PE  keeps w  ] --> p_out (= p_q, to the next PE)
+//                         |
+//                        x_q (pixel, to the next PE of the row)
 //
-//                  token (w, shift, mac, first, last)   from the PE above
-//                                 |
-//                                 v
-//      pixel  x  <-------------[  PE  ]<------------- pixel x from the right
-//      (to the left neighbour)    |  ^
-//                                 |  |  result chain (res) from the PE below
-//                                 v  |
-//                  token to the PE below,  res goes up to the PE above
+//   * PSUM   : moves one PE per cycle along the "snake" (see pe_array.v).
+//              It carries 3 control bits: valid (a real output), final (last
+//              kernel chunk: goes to rescale) and swap (see below).
+//   * PIXEL  : moves one PE per cycle along the row, OPPOSITE to the psum
+//              (Kung's W1 scheme: each psum meets a new pixel every hop).
+//   * WEIGHT TOKEN : {weight, tag} moves along the snake like a psum. A PE
+//              takes the token whose tag is 0 into its SHADOW register and
+//              passes the others on with tag - 1. The next kernel chunk
+//              is loaded this way while the current one computes.
+//   * SWAP   : a bit travelling with the psums. When it passes, the shadow
+//              weight becomes the active weight. It travels one slot ahead of
+//              the first psum of a new chunk, so every psum meets the weights
+//              of its own chunk.
 //
-//   * TOKEN   : enters at the top of the array and moves DOWN one row per
-//               cycle. It carries the weight and four control bits:
-//                 shift : "take the pixel of your right neighbour now"
-//                 mac   : "do a multiply-accumulate with this weight"
-//                 first : first MAC of a tile -> start the sum from 0
-//                 last  : last  MAC of a tile -> copy the finished sum to res
-//   * PIXEL x : moves LEFT one PE per shift (the window slides right).
-//   * RESULT  : when a tile is finished, the sum is copied into res and then
-//               moves UP one row per cycle to the top edge of the array.
-//
-// TIMING RULE (the whole design follows from it)
-//   The shift is applied on the edge where the token ENTERS the PE, so while
-//   the token sits in this PE (one cycle) x already holds the right pixel and
-//   the MAC uses x_q and w_q together.
+// TIMING
+//   p_q <= p_in + w_act * x_q : the psum on p_in meets the pixel held in x_q
+//   in this cycle; the sum leaves through the p_q register (one cycle later).
 //
 // WIDTHS
-//   pixel 8 b, weight 8 b, product 16 b,
-//   acc 24 b: largest sum = 16*16 * 255*255 = 16,646,400 < 2^24 = 16,777,216.
+//   pixel 8 b, weight 8 b, product 16 b, psum 24 b
+//   (largest sum 256 * 255 * 255 = 16,646,400 < 2^24).
 // =============================================================================
 module pe (
     input             clk,
     input             rst_n,
 
-    // ---- token coming from the PE above (or the weight feeder for row 0) ---
-    input      [7:0]  w_in,
-    input             shift_in,
-    input             mac_in,
-    input             first_in,
-    input             last_in,
-
-    // ---- pixel coming from the right neighbour (or this row's feeder) ------
+    // ---- pixel from the upstream PE of this row (or the row's feeder) ------
     input      [7:0]  x_in,
+    output reg [7:0]  x_q,
 
-    // ---- result chain coming from the PE below (row 7: tied to 0) ----------
-    input      [23:0] res_in,
-    input             res_valid_in,
+    // ---- partial sum from the previous PE of the snake ----------------------
+    input      [23:0] p_in,
+    input             pv_in,        // valid: a real output pixel
+    input             pf_in,        // final: last kernel chunk of this output
+    input             sw_in,        // swap: shadow weight -> active weight
+    output reg [23:0] p_q,
+    output reg        pv_q,
+    output reg        pf_q,
+    output reg        sw_q,
 
-    // ---- registered copies, passed on to the neighbours ----------------------
-    output reg [7:0]  w_q,          // token -> PE below
-    output reg        shift_q,
-    output reg        mac_q,
-    output reg        first_q,
-    output reg        last_q,
-    output reg [7:0]  x_q,          // pixel -> PE on the left
-    output reg [23:0] res_q,        // result -> PE above
-    output reg        res_valid_q
+    // ---- weight token from the previous PE of the snake --------------------
+    input      [7:0]  wt_in,
+    input      [5:0]  tag_in,       // hops left: 0 = "this weight is mine"
+    input             wv_in,        // a token is present
+    output reg [7:0]  wt_q,
+    output reg [5:0]  tag_q,
+    output reg        wv_q
 );
 
-    // -------------------------------------------------------------------------
-    // The multiply-accumulate (combinational part)
-    // -------------------------------------------------------------------------
-    reg  [23:0] acc;                                    // the running sum
-    wire [15:0] product  = x_q * w_q;                   // 8 b x 8 b = 16 b
-    wire [23:0] acc_next = (first_q ? 24'd0 : acc) + product;
+    reg  [7:0]  w_act;              // the weight in use
+    reg  [7:0]  w_sh;               // the weight of the next chunk
 
-    wire finish_tile = mac_q & last_q;                  // last MAC of the tile
+    wire [15:0] product = w_act * x_q;
+    wire        mine    = wv_in && (tag_in == 6'd0);
 
-    // -------------------------------------------------------------------------
-    // Control bits: reset to 0 so nothing happens before the first token.
-    // -------------------------------------------------------------------------
+    // control bits: reset so nothing is valid before the first token
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            shift_q     <= 1'b0;
-            mac_q       <= 1'b0;
-            first_q     <= 1'b0;
-            last_q      <= 1'b0;
-            res_valid_q <= 1'b0;
+            pv_q <= 1'b0;
+            pf_q <= 1'b0;
+            sw_q <= 1'b0;
+            wv_q <= 1'b0;
         end else begin
-            // the token moves down one row per cycle
-            shift_q     <= shift_in;
-            mac_q       <= mac_in;
-            first_q     <= first_in;
-            last_q      <= last_in;
-            // a result is born here (finish_tile) or comes up from below
-            res_valid_q <= finish_tile ? 1'b1 : res_valid_in;
+            pv_q <= pv_in;
+            pf_q <= pf_in;
+            sw_q <= sw_in;
+            wv_q <= wv_in && !mine;             // a captured token stops here
         end
     end
 
-    // -------------------------------------------------------------------------
-    // Data registers: no reset needed, the control bits above guard them.
-    // -------------------------------------------------------------------------
+    // data registers: no reset needed (the control bits guard them)
     always @(posedge clk) begin
-        w_q <= w_in;                                // weight travels with its token
-
-        if (shift_in)                               // incoming token says "shift"
-            x_q <= x_in;                            //   -> take the right neighbour's pixel
-
-        if (mac_q)                                  // token in this PE says "MAC"
-            acc <= acc_next;
-
-        // res: capture the finished sum, otherwise pass the chain upwards
-        res_q <= finish_tile ? acc_next : res_in;
+        x_q   <= x_in;                          // pixel moves on
+        p_q   <= p_in + {8'd0, product};        // MAC, then psum moves on
+        wt_q  <= wt_in;                         // weight token moves on
+        tag_q <= tag_in - 6'd1;
+        if (mine)  w_sh  <= wt_in;              // load the next chunk's weight
+        if (sw_in) w_act <= w_sh;               // swap chunks
     end
 
 endmodule
