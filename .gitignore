@@ -5,3 +5,8 @@ config/runs/
 tests/**/*.out
 illustration/rtl/code.zip
 __pycache__/
+final/
+flow_local.log
+/gls.log
+/ppa.md
+/ref_cycles.log

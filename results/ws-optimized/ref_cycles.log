@@ -1,0 +1,4 @@
+tests/ref/ref job 0 (N=64 K=3 M=77 s=16): PASS, 2507 cycles
+tests/ref/ref job 1 (N=64 K=16 M=1 s=15): PASS, 11514 cycles
+tests/ref/ref: PASS
+tests passed: 1 of 1
