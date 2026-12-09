@@ -191,9 +191,16 @@ const LK: L[] = [
     live: (s) => !!(s.st.fd.next_bot[7] || s.st.fd.next_cap[7]),
   },
   {
+    id: 'bt_k', kind: 'control', from: ['controller', 'bottom', 0.3], to: ['bottom_feeder', 'left', 0.5], label: 'K',
+    wires: [w('k', 5, (s) => s.sig.k)],
+    live: () => false,
+  },
+  {
     id: 'bt_rd', kind: 'memory', from: ['bottom_feeder', 'bottom', 0.5], to: ['image_ram', 'left', 0.75], label: 'reads',
     wires: [w('bt_rd0_en', 1, (s) => s.sig.bt_rd0_en), w('bt_rd1_en', 1, (s) => s.sig.bt_rd1_en), w('bt_rd_bank', 1, (s) => s.sig.bt_rd_bank),
-            w('bt_rd0_addr', 8, (s) => s.sig.bt_rd0_addr), w('bt_rd1_addr', 8, (s) => s.sig.bt_rd1_addr)],
+            w('bt_rd0_addr', 8, (s) => s.sig.bt_rd0_addr), w('bt_rd1_addr', 8, (s) => s.sig.bt_rd1_addr),
+            w('img_p0_bank0', 32, (s) => s.st.img[0].dout0, -1), w('img_p0_bank1', 32, (s) => s.st.img[1].dout0, -1),
+            w('img_p1_bank0', 32, (s) => s.st.img[0].dout1, -1), w('img_p1_bank1', 32, (s) => s.st.img[1].dout1, -1)],
     live: (s) => !!(s.sig.bt_rd0_en || s.sig.bt_rd1_en),
   },
   {
@@ -207,6 +214,7 @@ const LK: L[] = [
       w('cmd_shift', 1, (s) => s.sig.cmd_shift), w('cmd_mac', 1, (s) => s.sig.cmd_mac), w('cmd_first', 1, (s) => s.sig.cmd_first),
       w('cmd_drain', 1, (s) => s.sig.cmd_drain), w('cmd_load', 1, (s) => s.sig.cmd_load), w('cmd_cap', 1, (s) => s.sig.cmd_cap),
       w('cmd_emit', 1, (s) => s.sig.cmd_emit), w('cmd_lane', 2, (s) => s.sig.cmd_lane), w('cmd_pop', 1, (s) => s.sig.cmd_pop),
+      w('job_accept', 1, (s) => s.sig.job_accept), w('out_active', 1, (s) => s.sig.out_active), w('kernel_words', 7, (s) => s.sig.kernel_words),
     ],
     live: (s) => !!(s.sig.cmd_shift || s.sig.cmd_mac || s.sig.cmd_drain),
   },
@@ -221,7 +229,7 @@ const LK: L[] = [
     wires: [
       w('tok_w', 8, (s) => s.sig.tok_w), w('tok_shift', 1, (s) => s.sig.tok_shift), w('tok_mac', 1, (s) => s.sig.tok_mac),
       w('tok_first', 1, (s) => s.sig.tok_first), w('tok_drain', 1, (s) => s.sig.tok_drain),
-      w('tok_load', 1, (s) => s.sig.tok_load), w('tok_cap', 1, (s) => s.sig.tok_cap),
+      w('tok_load', 1, (s) => s.sig.tok_load), w('tok_cap', 1, (s) => s.sig.tok_cap), w('tok_emit', 1, (s) => s.sig.tok_emit),
     ],
     live: (s) => !!(s.sig.tok_shift || s.sig.tok_mac || s.sig.tok_drain || s.sig.tok_load),
   },
@@ -237,7 +245,7 @@ const LK: L[] = [
   },
   {
     id: 'wout', kind: 'control', from: ['controller', 'bottom', 0.97], to: ['output_writer', 'right', 0.3], label: 'Wout',
-    wires: [w('wout', 7, (s) => s.sig.wout)],
+    wires: [w('wout', 7, (s) => s.sig.wout), w('job_accept', 1, (s) => s.sig.job_accept)],
     live: () => false,
   },
   {
@@ -267,8 +275,9 @@ const LK: L[] = [
   },
   {
     id: 'os_ctl', kind: 'control', from: ['output_side', 'top', 0.5], to: ['controller', 'right', 0.5], label: 'progress',
-    wires: [w('rows_read', 7, (s) => s.sig.rows_read), w('all_sent', 1, (s) => s.sig.all_sent),
-            w('out_active', 1, (s) => s.sig.out_active, -1), w('total_words', 10, (s) => s.sig.total_words, -1)],
+    wires: [w('rows_read', 7, (s) => s.sig.rows_read), w('words_sent', 10, (s) => s.sig.words_sent), w('all_sent', 1, (s) => s.sig.all_sent),
+            w('job_accept', 1, (s) => s.sig.job_accept, -1), w('out_active', 1, (s) => s.sig.out_active, -1),
+            w('wout', 7, (s) => s.sig.wout, -1), w('total_words', 10, (s) => s.sig.total_words, -1)],
     live: (s) => !!s.sig.os_transfer,
   },
 ]

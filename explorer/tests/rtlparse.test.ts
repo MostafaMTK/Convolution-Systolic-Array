@@ -11,7 +11,7 @@ for (const { design: ds } of ALL) {
     for (const f of FILES) it(f, () => {
       const m = parseModule(f, ds.RTL[f])
       expect(m.ports.length).toBeGreaterThan(2)
-      expect(m.always.length + m.assigns.length).toBeGreaterThan(0)
+      expect(m.always.length + m.assigns.length + m.instances.length).toBeGreaterThan(0)
     })
   })
   describe(`${ds.id}: code -> schematic`, () => {

@@ -553,7 +553,10 @@ export function toSchematic(m: Module): Schematic {
 
   // ---- outputs: one port each
   for (const p of m.ports) if (p.dir === 'output') {
-    const ref = producer(p.name)
+    // an output written bit by bit in a combinational loop (busy[b] = ...) is the loop's element, all bits
+    const ref: Ref = combLoopBase(p.name)
+      ? { ...(loopTargets.get(p.name)!.node as Extract<Ref, { k: 'node' }>), at: 'all', name: p.name }
+      : producer(p.name)
     add({ id: `out:${p.name}`, kind: 'out', label: p.name, name: p.name, width: p.width, pins: [{ label: '', ref }], line: p.line,
       text: `output ${p.width > 1 ? `[${p.width - 1}:0] ` : ''}${p.name}`, about: `Output port of ${m.name}.${comment(p.line)}` })
   }
