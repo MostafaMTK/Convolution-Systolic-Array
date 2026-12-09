@@ -87,17 +87,15 @@ module controller (
     output reg [1:0]  fd_v0w,               // v0 / 4
 
     // ---- psum feeder: one command per cycle ------------------------------------
-    output reg        cmd_v,
-    output reg        cmd_v2,               // split mode: second half
     output reg        cmd_b,
     output reg [5:0]  cmd_m,
     output reg        cmd_rd,
-    output reg        cmd_f,
     output reg        cmd_sw,
 
     // ---- stream of the psum leaving the snake this cycle --------------------
     output            parity,
-    output            split                 // K <= 4: two half snakes
+    output            split,                // K <= 4: two half snakes
+    output            big                   // K > 8: four kernel chunks
 );
 
     // =========================================================================
@@ -178,7 +176,7 @@ module controller (
     assign total_words     = total_words_r;
     assign last_word_bytes = out_pixels[1:0];
 
-    wire       big     = (k > 5'd8);                       // four kernel chunks
+    assign     big     = (k > 5'd8);                       // four kernel chunks
     assign     split   = (k <= 5'd4);                      // two half snakes
     wire [6:0] r_step  = split ? 7'd4 : 7'd2;              // output rows per segment
     wire [7:0] l_raw   = ({1'b0, wout} + 8'd7 + 8'd3) & 8'hFC;  // (Wout+7) rounded up to 4
@@ -237,7 +235,6 @@ module controller (
     wire       s_b    = s_j[0];
     wire [6:0] s_m    = s_j[7:1];
     wire       s_v    = s_on && (s_m < wout) && (!s_b || (s_r + 7'd1 < wout));
-    wire       s_v2   = s_on && split && (s_m < wout) && (s_r + 7'd2 + {6'd0, s_b} < wout);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -246,19 +243,19 @@ module controller (
             cur_valid <= 1'b0;
             fd_start <= 1'b0;
             wl_start <= 1'b0;
-            cmd_v  <= 1'b0;  cmd_v2 <= 1'b0;  cmd_rd <= 1'b0;  cmd_f <= 1'b0;  cmd_sw <= 1'b0;
+            cmd_rd <= 1'b0;  cmd_sw <= 1'b0;
         end else begin
             phase <= phase + 3'd1;
 
             // commands
-            cmd_v  <= s_v;
-            cmd_v2 <= s_v2;
             cmd_rd <= s_v && big && (s_ci != 2'd0);
-            cmd_f  <= !big || (s_ci == 2'd3);
             cmd_sw <= pending && (pend_cnt == 5'd1);
 
             fd_start <= decide;
-            wl_start <= (state == S_LOAD_KERNEL && kernel_done) || (switch && big);
+            // K > 8: load the next chunk while this one computes, unless this
+            // is the job's last segment (then every shadow register stays
+            // free for the next job: pe.v)
+            wl_start <= (state == S_LOAD_KERNEL && kernel_done) || (switch && big && seg_left);
 
             if (job_accept) begin
                 pending   <= 1'b0;

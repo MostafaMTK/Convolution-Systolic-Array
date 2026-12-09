@@ -26,6 +26,16 @@
 //   A psum write (bank b) has priority; psums and pixels never overlap in
 //   practice (>= 14 empty slots between chunks).
 //
+// VALID / FINAL (ws-optimized B4: these bits no longer travel in the PEs)
+//   Every segment sends a swap bit one slot ahead of its slot 0. When it leaves
+//   position 63 (sw_exit), slot j of the segment leaves in the j-th following
+//   cycle. Segments run in a fixed order (row pairs, chunks 0..3 when K > 8),
+//   so the writer follows that order itself and finds, for slot j:
+//     stream b = j mod 2, column m = j / 2,
+//     exit 1 valid : m < Wout and (normal) row r+b < Wout, (split) row r+2+b < Wout
+//     exit 0 valid : split only, m < Wout and row r+b < Wout
+//     final        : K <= 8, or chunk 3
+//
 // WORDS READY
 //   When a row ends, every row of the segment ends within 2 cycles. 8 cycles
 //   later (pending words written) all words below the end of the last row
@@ -37,7 +47,9 @@ module output_writer (
     input             init,                 // loading phases: reset the counters
 
     // ---- job constants -------------------------------------------------------
+    input             job_accept,           // a new job: restart the segment order
     input             split,                // K <= 4: two half snakes
+    input             big,                  // K > 8: four kernel chunks per row pair
     input      [6:0]  wout,
     input      [9:0]  total_words,
     input      [7:0]  scale,
@@ -45,11 +57,8 @@ module output_writer (
 
     // ---- psums leaving the snake ---------------------------------------------
     input      [23:0] p0,                   // exit 0 (position 31)
-    input             pv0,
-    input             pf0,
     input      [23:0] p1,                   // exit 1 (position 63)
-    input             pv1,
-    input             pf1,
+    input             sw_exit,              // swap bit leaving position 63
     input             parity,               // 0: stream A, 1: stream B
 
     // ---- port 0 of the output RAM: one channel per bank --------------------
@@ -67,6 +76,49 @@ module output_writer (
 );
 
     wire [5:0]  w_last     = wout[5:0] - 6'd1;
+
+    // -------------------------------------------------------------------------
+    // the segment now leaving the snake, and its slot (see VALID / FINAL)
+    // -------------------------------------------------------------------------
+    reg  [7:0] xj;                                  // slot leaving now (255: none)
+    reg  [6:0] xr, nr;                              // first row: leaving / next
+    reg  [1:0] xci, nci;                            // chunk:     leaving / next
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            xj <= 8'd255;
+        else if (job_accept)
+            xj <= 8'd255;
+        else if (sw_exit)
+            xj <= 8'd0;
+        else if (xj != 8'd255)
+            xj <= xj + 8'd1;
+    end
+
+    always @(posedge clk) begin
+        if (job_accept) begin
+            nr  <= 7'd0;
+            nci <= 2'd0;
+        end else if (sw_exit) begin
+            xr  <= nr;
+            xci <= nci;
+            if (big && nci != 2'd3)
+                nci <= nci + 2'd1;
+            else begin
+                nci <= 2'd0;
+                nr  <= nr + (split ? 7'd4 : 7'd2);
+            end
+        end
+    end
+
+    wire [6:0] xm   = {1'b0, xj[7:1]};
+    wire       col_ok = (xm < wout);
+    wire [6:0] row1 = xr + (split ? 7'd2 : 7'd0) + {6'd0, xj[0]};
+    wire [6:0] row0 = xr + {6'd0, xj[0]};
+    wire       pv1  = col_ok && (row1 < wout);
+    wire       pv0  = col_ok && (row0 < wout);
+    wire       pf1  = !big || (xci == 2'd3);
+    wire       pf0  = pf1;
     reg  [12:0] out_pixels;                         // Wout^2, registered (A2)
     always @(posedge clk) out_pixels <= wout * wout;
 

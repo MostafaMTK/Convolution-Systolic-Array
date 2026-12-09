@@ -17,8 +17,10 @@
 //
 // TOKENS
 //   Word n = 0..15 of the chunk (i = n/2, j = v0/4 + n mod 2) gives 4 tokens,
-//   one per cycle: weight of lane l with tag s = 4n + l. The token travels
-//   the snake and stops at position s (pe.v). Order and gaps do not matter.
+//   one per cycle: the weight of lane l for snake position s = 4n + l. The
+//   tokens leave in order s = 0, 1, ..., 63 (gaps do not matter) and each PE
+//   keeps the first one that reaches it while its shadow register is free
+//   (pe.v), so PE s keeps token s. No tag travels (ws-optimized B2).
 //
 // PIPELINE
 //   Reads go through port 1 of the output RAM; the psum reads have priority
@@ -48,14 +50,12 @@ module weight_feeder (
 
     // ---- weight token for the snake entry ----------------------------------
     output reg [7:0]  tok_w,
-    output reg [5:0]  tok_tag,
     output reg        tok_v
 );
 
     reg  [3:0]  u0;                         // 0 or 8
     reg  [1:0]  v0w;                        // v0 / 4: 0 or 2
     reg  [4:0]  rd_n;                       // next word to read (16 = all read)
-    reg  [3:0]  em_n;                       // word being emitted
     reg  [1:0]  lane;
     reg  [1:0]  cnt;                        // words in the buffer
     reg  [31:0] b0, b1;                     // b0 = head
@@ -90,14 +90,12 @@ module weight_feeder (
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             rd_n  <= 5'd16;
-            em_n  <= 4'd0;
             lane  <= 2'd0;
             cnt   <= 2'd0;
             s1_v  <= 1'b0;
             tok_v <= 1'b0;
         end else if (start) begin
             rd_n  <= 5'd0;
-            em_n  <= 4'd0;
             lane  <= 2'd0;
             cnt   <= 2'd0;
             s1_v  <= 1'b0;
@@ -107,10 +105,8 @@ module weight_feeder (
             if (rd_en) rd_n <= rd_n + 5'd1;
             cnt <= cnt + {1'b0, push} - {1'b0, pop};
             tok_v <= (cnt != 2'd0);
-            if (cnt != 2'd0) begin
+            if (cnt != 2'd0)
                 lane <= lane + 2'd1;
-                if (lane == 2'd3) em_n <= em_n + 4'd1;
-            end
         end
     end
 
@@ -123,7 +119,6 @@ module weight_feeder (
 
         // token out
         tok_w   <= b0[8*lane +: 8];
-        tok_tag <= {em_n, lane};
 
         // the 2-word buffer
         if (pop) begin

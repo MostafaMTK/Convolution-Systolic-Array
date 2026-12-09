@@ -65,9 +65,9 @@ module conv_accel (
     wire        fd_start;
     wire [6:0]  fd_ra;
     wire [1:0]  fd_v0w;
-    wire        cmd_v, cmd_v2, cmd_b, cmd_rd, cmd_f, cmd_sw;
+    wire        cmd_b, cmd_rd, cmd_sw;
     wire [5:0]  cmd_m;
-    wire        parity, split;
+    wire        parity, split, big;
 
     controller u_ctrl (
         .clk (clk), .rst_n (rst_n),
@@ -83,9 +83,8 @@ module conv_accel (
         .words_sent (words_sent), .all_sent (all_sent),
         .wl_start (wl_start), .wl_ci (wl_ci), .wl_busy (wl_busy),
         .fd_start (fd_start), .fd_ra (fd_ra), .fd_v0w (fd_v0w),
-        .cmd_v (cmd_v), .cmd_v2 (cmd_v2), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
-        .cmd_f (cmd_f), .cmd_sw (cmd_sw),
-        .parity (parity), .split (split)
+        .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd), .cmd_sw (cmd_sw),
+        .parity (parity), .split (split), .big (big)
     );
 
     // =========================================================================
@@ -165,18 +164,16 @@ module conv_accel (
     wire        ps_rd_en, ps_rd_bank, wt_rd_en, wt_rd_bank;
     wire [7:0]  ps_rd_addr, wt_rd_addr;
     wire [23:0] in_p;
-    wire        in_pv, in_pf, in_sw, in2_pv;
+    wire        in_sw;
     wire [7:0]  tok_w;
-    wire [5:0]  tok_tag;
     wire        tok_v;
 
     psum_feeder u_pfeed (
         .clk (clk), .rst_n (rst_n),
-        .cmd_v (cmd_v), .cmd_v2 (cmd_v2), .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd),
-        .cmd_f (cmd_f), .cmd_sw (cmd_sw),
+        .cmd_b (cmd_b), .cmd_m (cmd_m), .cmd_rd (cmd_rd), .cmd_sw (cmd_sw),
         .rd_en (ps_rd_en), .rd_bank (ps_rd_bank), .rd_addr (ps_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
-        .p (in_p), .pv (in_pv), .pf (in_pf), .sw (in_sw), .pv2 (in2_pv)
+        .p (in_p), .sw (in_sw)
     );
 
     weight_feeder u_wfeed (
@@ -185,23 +182,22 @@ module conv_accel (
         .psum_rd_en (ps_rd_en), .psum_rd_bank (ps_rd_bank),
         .rd_en (wt_rd_en), .rd_bank (wt_rd_bank), .rd_addr (wt_rd_addr),
         .dout_bank0 (out_p1_bank0), .dout_bank1 (out_p1_bank1),
-        .tok_w (tok_w), .tok_tag (tok_tag), .tok_v (tok_v)
+        .tok_w (tok_w), .tok_v (tok_v)
     );
 
     // =========================================================================
     // The 8 x 8 array
     // =========================================================================
     wire [23:0] out_p, mid_p;
-    wire        out_pv, out_pf, mid_pv, mid_pf;
+    wire        out_sw;
 
     pe_array u_array (
         .clk (clk), .rst_n (rst_n),
         .feeder_px (feeder_px),
-        .in_p (in_p), .in_pv (in_pv), .in_pf (in_pf), .in_sw (in_sw),
-        .split (split), .in2_pv (in2_pv),
-        .mid_p (mid_p), .mid_pv (mid_pv), .mid_pf (mid_pf),
-        .in_wt (tok_w), .in_tag (tok_tag), .in_wv (tok_v),
-        .out_p (out_p), .out_pv (out_pv), .out_pf (out_pf)
+        .in_p (in_p), .in_sw (in_sw), .split (split),
+        .mid_p (mid_p),
+        .in_wt (tok_w), .in_wv (tok_v),
+        .out_p (out_p), .out_sw (out_sw)
     );
 
     // =========================================================================
@@ -214,10 +210,9 @@ module conv_accel (
 
     output_writer u_writer (
         .clk (clk), .rst_n (rst_n), .init (load_kernel || load_image),
-        .split (split),
+        .job_accept (job_accept), .split (split), .big (big),
         .wout (wout), .total_words (total_words), .scale (scale), .shift (shift),
-        .p0 (mid_p), .pv0 (mid_pv), .pf0 (mid_pf),
-        .p1 (out_p), .pv1 (out_pv), .pf1 (out_pf), .parity (parity),
+        .p0 (mid_p), .p1 (out_p), .sw_exit (out_sw), .parity (parity),
         .c0_en (c0_en), .c0_addr (c0_addr), .c0_data (c0_data), .c0_mask (c0_mask),
         .c1_en (c1_en), .c1_addr (c1_addr), .c1_data (c1_data), .c1_mask (c1_mask),
         .words_ready (words_ready)

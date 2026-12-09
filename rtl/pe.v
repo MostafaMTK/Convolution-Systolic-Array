@@ -15,14 +15,18 @@
 //                        x_q (pixel, to the next PE of the row)
 //
 //   * PSUM   : moves one PE per cycle along the "snake" (see pe_array.v).
-//              It carries 3 control bits: valid (a real output), final (last
-//              kernel chunk: goes to rescale) and swap (see below).
+//              It carries one control bit, swap (see below). Which psums are
+//              real outputs, and which are final, follows from the schedule:
+//              the output writer works it out from the swap bit (ws-optimized B4).
 //   * PIXEL  : moves one PE per cycle along the row, OPPOSITE to the psum
 //              (Kung's W1 scheme: each psum meets a new pixel every hop).
-//   * WEIGHT TOKEN : {weight, tag} moves along the snake like a psum. A PE
-//              takes the token whose tag is 0 into its SHADOW register and
-//              passes the others on with tag - 1. The next kernel chunk
-//              is loaded this way while the current one computes.
+//   * WEIGHT TOKEN : a weight moves along the snake like a psum. A PE whose
+//              SHADOW register is free ('full' = 0) keeps the first token that
+//              reaches it and passes all later ones on (ws-optimized B2: no tag).
+//              The 64 tokens of a chunk enter in snake order, so PE s keeps
+//              token s. The swap wave frees the shadow register again; the
+//              tokens of the next chunk always travel behind it. The next
+//              kernel chunk is loaded this way while the current one computes.
 //   * SWAP   : a bit travelling with the psums. When it passes, the shadow
 //              weight becomes the active weight. It travels one slot ahead of
 //              the first psum of a new chunk, so every psum meets the weights
@@ -46,20 +50,14 @@ module pe (
 
     // ---- partial sum from the previous PE of the snake ----------------------
     input      [23:0] p_in,
-    input             pv_in,        // valid: a real output pixel
-    input             pf_in,        // final: last kernel chunk of this output
     input             sw_in,        // swap: shadow weight -> active weight
     output reg [23:0] p_q,
-    output reg        pv_q,
-    output reg        pf_q,
     output reg        sw_q,
 
     // ---- weight token from the previous PE of the snake --------------------
     input      [7:0]  wt_in,
-    input      [5:0]  tag_in,       // hops left: 0 = "this weight is mine"
     input             wv_in,        // a token is present
     output reg [7:0]  wt_q,
-    output reg [5:0]  tag_q,
     output reg        wv_q
 );
 
@@ -67,20 +65,22 @@ module pe (
     reg  [7:0]  w_sh;               // the weight of the next chunk
 
     wire [15:0] product = w_act * x_q;
-    wire        mine    = wv_in && (tag_in == 6'd0);
+    reg         full;               // w_sh holds the next chunk's weight
+    wire        mine    = wv_in && !full;
 
     // control bits: reset so nothing is valid before the first token
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            pv_q <= 1'b0;
-            pf_q <= 1'b0;
             sw_q <= 1'b0;
             wv_q <= 1'b0;
+            full <= 1'b0;
         end else begin
-            pv_q <= pv_in;
-            pf_q <= pf_in;
             sw_q <= sw_in;
-            wv_q <= wv_in && !mine;             // a captured token stops here
+            wv_q <= wv_in && full;              // a captured token stops here
+            if (mine)
+                full <= 1'b1;
+            else if (sw_in)
+                full <= 1'b0;                   // w_sh moves to w_act: free again
         end
     end
 
@@ -89,7 +89,6 @@ module pe (
         x_q   <= x_in;                          // pixel moves on
         p_q   <= p_in + {8'd0, product};        // MAC, then psum moves on
         wt_q  <= wt_in;                         // weight token moves on
-        tag_q <= tag_in - 6'd1;
         if (mine)  w_sh  <= wt_in;              // load the next chunk's weight
         if (sw_in) w_act <= w_sh;               // swap chunks
     end

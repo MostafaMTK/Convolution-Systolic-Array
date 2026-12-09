@@ -37,6 +37,8 @@
 //   position 31 (PE(3,7), right edge) delivers its psum to the outside.
 //   Each half computes its own pair of output rows: 2 outputs per cycle.
 //   (The weight tokens still run through all 64 PEs.)
+//   Valid / final bits no longer travel (ws-optimized B4): the output writer
+//   derives them from the swap bit leaving position 63 and the schedule.
 //
 // FLATTENED BUSES: everything indexed by snake position s.
 // =============================================================================
@@ -49,36 +51,28 @@ module pe_array (
 
     // ---- psum entering the snake (PE(0,7)) ----------------------------------
     input      [23:0]  in_p,
-    input              in_pv,
-    input              in_pf,
     input              in_sw,
 
-    // ---- split mode: psum entering position 32 (PE(4,7)) --------------------
+    // ---- split mode: a fresh psum (0) enters position 32 (PE(4,7)) ----------
     input              split,
-    input              in2_pv,
 
     // ---- weight token entering the snake (PE(0,7)) --------------------------
     input      [7:0]   in_wt,
-    input      [5:0]   in_tag,
     input              in_wv,
 
     // ---- psum leaving position 31 (PE(3,7)), used in split mode -------------
     output     [23:0]  mid_p,
-    output             mid_pv,
-    output             mid_pf,
 
     // ---- psum leaving the snake (PE(7,7)) -----------------------------------
     output     [23:0]  out_p,
-    output             out_pv,
-    output             out_pf
+    output             out_sw           // swap bit leaving: the next slot starts a segment
 );
 
     // registered outputs of the PE at snake position s
     wire [64*8-1:0]  x_q;
     wire [64*24-1:0] p_q;
-    wire [63:0]      pv_q, pf_q, sw_q;
+    wire [63:0]      sw_q;
     wire [64*8-1:0]  wt_q;
-    wire [64*6-1:0]  tag_q;
     wire [63:0]      wv_q;
 
     genvar i, p;
@@ -89,9 +83,8 @@ module pe_array (
 
                 wire [7:0]  x_in;
                 wire [23:0] p_in;
-                wire        pv_in, pf_in, sw_in;
+                wire        sw_in;
                 wire [7:0]  wt_in;
-                wire [5:0]  tag_in;
                 wire        wv_in;
 
                 // pixel: from the feeder at p = 7, else from position p+1
@@ -104,48 +97,37 @@ module pe_array (
                 // psum and weight token: from the outside at s = 0,
                 // else from snake position s - 1 (a neighbour)
                 if (S == 0) begin : snake_in
-                    assign p_in   = in_p;   assign pv_in = in_pv;
-                    assign pf_in  = in_pf;  assign sw_in = in_sw;
-                    assign wt_in  = in_wt;  assign tag_in = in_tag;
-                    assign wv_in  = in_wv;
+                    assign p_in   = in_p;   assign sw_in = in_sw;
+                    assign wt_in  = in_wt;  assign wv_in = in_wv;
                 end else if (S == 32) begin : snake_mid
                     // split mode: a new psum enters the second half here
                     assign p_in   = split ? 24'd0  : p_q[24*31 +: 24];
-                    assign pv_in  = split ? in2_pv : pv_q[31];
-                    assign pf_in  = split ? in_pf  : pf_q[31];
                     assign sw_in  = split ? in_sw  : sw_q[31];
                     assign wt_in  = wt_q[8*31 +: 8];
-                    assign tag_in = tag_q[6*31 +: 6];
                     assign wv_in  = wv_q[31];
                 end else begin : snake_prev
                     assign p_in   = p_q[24*(S-1) +: 24];
-                    assign pv_in  = pv_q[S-1];
-                    assign pf_in  = pf_q[S-1];
                     assign sw_in  = sw_q[S-1];
                     assign wt_in  = wt_q[8*(S-1) +: 8];
-                    assign tag_in = tag_q[6*(S-1) +: 6];
                     assign wv_in  = wv_q[S-1];
                 end
 
                 pe u_pe (
                     .clk (clk), .rst_n (rst_n),
                     .x_in (x_in), .x_q (x_q[8*S +: 8]),
-                    .p_in (p_in), .pv_in (pv_in), .pf_in (pf_in), .sw_in (sw_in),
-                    .p_q (p_q[24*S +: 24]), .pv_q (pv_q[S]), .pf_q (pf_q[S]),
-                    .sw_q (sw_q[S]),
-                    .wt_in (wt_in), .tag_in (tag_in), .wv_in (wv_in),
-                    .wt_q (wt_q[8*S +: 8]), .tag_q (tag_q[6*S +: 6]), .wv_q (wv_q[S])
+                    .p_in (p_in), .sw_in (sw_in),
+                    .p_q (p_q[24*S +: 24]), .sw_q (sw_q[S]),
+                    .wt_in (wt_in), .wv_in (wv_in),
+                    .wt_q (wt_q[8*S +: 8]), .wv_q (wv_q[S])
                 );
             end
         end
     endgenerate
 
     assign mid_p  = p_q[24*31 +: 24];
-    assign mid_pv = pv_q[31];
-    assign mid_pf = pf_q[31];
-
     assign out_p  = p_q[24*63 +: 24];
-    assign out_pv = pv_q[63];
-    assign out_pf = pf_q[63];
+    // in split mode the swap enters positions 0 and 32 together, so the one
+    // leaving position 63 marks the segment start of both exits
+    assign out_sw = sw_q[63];
 
 endmodule
