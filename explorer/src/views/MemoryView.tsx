@@ -119,6 +119,7 @@ export function MemoryView() {
       {/* the five memory users, in data order */}
       <nav className="flex w-[232px] shrink-0 flex-col gap-1.5 overflow-y-auto border-r border-sub-800 bg-sub-950/80 p-3">
         <p className="mb-1 text-[11.5px] leading-snug text-sub-400">How data moves through the two RAMs. Pick a unit; step the cycles below.</p>
+        {M.note && <p className="mb-1 rounded-md border border-sub-800 p-2 text-[11px] leading-snug text-sub-300">{M.note}</p>}
         {UNITS.map((x) => (
           <button key={x.id} onClick={() => useApp.getState().set({ memUnit: x.id })} aria-pressed={unit === x.id}
             className={`rounded-lg border px-3 py-2 text-left ${unit === x.id ? 'border-sub-400 bg-sub-850' : 'border-sub-800 hover:border-sub-600'}`}>

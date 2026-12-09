@@ -7,6 +7,7 @@ import type { DesignDef } from '../types'
 import { BLOCKS, LINKS } from './blocks'
 import { WIRING } from './wiring'
 import { LOGIC_DESIGN } from './logic'
+import { MAP } from './memory/map'
 import { GLOSSARY } from './glossary'
 import { comb, newSig, tick } from './model'
 import { activities, phaseStory, progress } from './now'
@@ -43,6 +44,7 @@ export const pipeline: DesignDef<State, Sig> = {
   arrayTab: 'Systolic array',
   GLOSSARY, meaning, phaseStory, activities, progress, question, TOUR, hoverPe,
   WIRING, LOGIC: LOGIC_DESIGN,
+  MEMORY: { View: lazy(() => import('../../views/MemoryView').then((m) => ({ default: m.MemoryView }))), map: MAP },
   PRESET_NOTES: {
     ...base.PRESET_NOTES,
     p4: 'Three jobs back to back: the best place to watch jobs overlap (COMPUTE+LOAD).',
