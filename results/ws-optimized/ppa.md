@@ -12,7 +12,7 @@
 | timing__setup_vio__count__corner:nom_tt_025C_1v80 | 0 |
 | timing__hold_vio__count__corner:nom_tt_025C_1v80 | 0 |
 | timing__hold__ws__corner:nom_tt_025C_1v80 | 0.35041281979003686 |
-| magic__drc_error__count | 8319444 |
+| magic__drc_error__count | 0 |
 | klayout__drc_error__count | 0 |
 | design__max_slew_violation__count | 16171 |
 | design__max_cap_violation__count | 117 |

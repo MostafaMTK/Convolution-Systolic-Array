@@ -1,4 +1,4 @@
-## LibreLane run `config/runs/local`
+## LibreLane run: issue #1 rerun (local, 4d5d6b2), `final/metrics.json`
 
 | Metric | Value |
 |---|---|
@@ -14,7 +14,7 @@
 | Hold violations | 0 |
 | Max slew violations | 16171 |
 | Max cap violations | 117 |
-| Magic DRC errors | 8319444 |
+| Magic DRC errors | 0 |
 | KLayout DRC errors | 0 |
 | LVS errors | 0 |
 | Antenna violating nets | 0 |

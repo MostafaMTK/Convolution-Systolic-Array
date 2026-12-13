@@ -1,3 +1,21 @@
+[TB] tests/public/p1: 1 of 1 jobs done, 0 interface errors -> tests/public/p1.out
+[TB] tests/public/p1: batch cycles 363
+tb/tb_conv_accel.v:285: $finish called at 4185000 (1ps)
+[TB] tests/public/p2: 1 of 1 jobs done, 0 interface errors -> tests/public/p2.out
+[TB] tests/public/p2: batch cycles 414
+tb/tb_conv_accel.v:285: $finish called at 4685000 (1ps)
+[TB] tests/public/p3: 1 of 1 jobs done, 0 interface errors -> tests/public/p3.out
+[TB] tests/public/p3: batch cycles 3706
+tb/tb_conv_accel.v:285: $finish called at 37605000 (1ps)
+[TB] tests/public/p4: 3 of 3 jobs done, 0 interface errors -> tests/public/p4.out
+[TB] tests/public/p4: batch cycles 2427
+tb/tb_conv_accel.v:285: $finish called at 24825000 (1ps)
+[TB] tests/public/p5: 1 of 1 jobs done, 0 interface errors -> tests/public/p5.out
+[TB] tests/public/p5: batch cycles 907
+tb/tb_conv_accel.v:285: $finish called at 9625000 (1ps)
+[TB] tests/public/p6: 2 of 2 jobs done, 0 interface errors -> tests/public/p6.out
+[TB] tests/public/p6: batch cycles 14022
+tb/tb_conv_accel.v:285: $finish called at 140765000 (1ps)
 tests/public/p1 job 0 (N=16 K=3 M=1 s=0): PASS, 363 cycles
 tests/public/p1: PASS
 tests/public/p2 job 0 (N=20 K=4 M=139 s=18): PASS, 414 cycles
@@ -13,6 +31,40 @@ tests/public/p5: PASS
 tests/public/p6 job 0 (N=64 K=3 M=129 s=17): PASS, 2507 cycles
 tests/public/p6 job 1 (N=64 K=16 M=138 s=22): PASS, 11514 cycles
 tests/public/p6: PASS
+tests passed: 6 of 6
+[TB] tests/team/t01_wout1: 2 of 2 jobs done, 0 interface errors -> tests/team/t01_wout1.out
+[TB] tests/team/t01_wout1: batch cycles 1018
+tb/tb_conv_accel.v:285: $finish called at 10725000 (1ps)
+[TB] tests/team/t02_k2_n64: 2 of 2 jobs done, 0 interface errors -> tests/team/t02_k2_n64.out
+[TB] tests/team/t02_k2_n64: batch cycles 2890
+tb/tb_conv_accel.v:285: $finish called at 29445000 (1ps)
+[TB] tests/team/t03_odd_n: 3 of 3 jobs done, 0 interface errors -> tests/team/t03_odd_n.out
+[TB] tests/team/t03_odd_n: batch cycles 5616
+tb/tb_conv_accel.v:285: $finish called at 56705000 (1ps)
+[TB] tests/team/t04_scale_edges: 5 of 5 jobs done, 0 interface errors -> tests/team/t04_scale_edges.out
+[TB] tests/team/t04_scale_edges: batch cycles 2338
+tb/tb_conv_accel.v:285: $finish called at 23925000 (1ps)
+[TB] tests/team/t05_stalls: 2 of 2 jobs done, 0 interface errors -> tests/team/t05_stalls.out
+[TB] tests/team/t05_stalls: batch cycles 11291
+tb/tb_conv_accel.v:285: $finish called at 113585000 (1ps)
+[TB] tests/team/t06_back2back: 6 of 6 jobs done, 0 interface errors -> tests/team/t06_back2back.out
+[TB] tests/team/t06_back2back: batch cycles 22502
+tb/tb_conv_accel.v:285: $finish called at 225565000 (1ps)
+[TB] tests/team/t07_stalls_k16: 2 of 2 jobs done, 0 interface errors -> tests/team/t07_stalls_k16.out
+[TB] tests/team/t07_stalls_k16: batch cycles 33574
+tb/tb_conv_accel.v:285: $finish called at 336285000 (1ps)
+[TB] tests/team/t08_mixed: 3 of 3 jobs done, 0 interface errors -> tests/team/t08_mixed.out
+[TB] tests/team/t08_mixed: batch cycles 17706
+tb/tb_conv_accel.v:285: $finish called at 177605000 (1ps)
+[TB] tests/team/t09_ring_stalls: 4 of 4 jobs done, 0 interface errors -> tests/team/t09_ring_stalls.out
+[TB] tests/team/t09_ring_stalls: batch cycles 21009
+tb/tb_conv_accel.v:285: $finish called at 210645000 (1ps)
+[TB] tests/team/t10_k_boundary: 7 of 7 jobs done, 0 interface errors -> tests/team/t10_k_boundary.out
+[TB] tests/team/t10_k_boundary: batch cycles 13478
+tb/tb_conv_accel.v:285: $finish called at 135325000 (1ps)
+[TB] tests/team/t11_k16_outstall: 2 of 2 jobs done, 0 interface errors -> tests/team/t11_k16_outstall.out
+[TB] tests/team/t11_k16_outstall: batch cycles 36159
+tb/tb_conv_accel.v:285: $finish called at 362145000 (1ps)
 tests/team/t01_wout1 job 0 (N=16 K=16 M=1 s=15): PASS, 506 cycles
 tests/team/t01_wout1 job 1 (N=17 K=16 M=3 s=17): PASS, 511 cycles
 tests/team/t01_wout1: PASS
@@ -62,7 +114,11 @@ tests/team/t10_k_boundary: PASS
 tests/team/t11_k16_outstall job 0 (N=64 K=16 M=2 s=16): PASS, 19141 cycles
 tests/team/t11_k16_outstall job 1 (N=57 K=11 M=5 s=17): PASS, 17017 cycles
 tests/team/t11_k16_outstall: PASS
+tests passed: 11 of 11
+[TB] tests/ref/ref: 2 of 2 jobs done, 0 interface errors -> tests/ref/ref.out
+[TB] tests/ref/ref: batch cycles 14022
+tb/tb_conv_accel.v:285: $finish called at 140765000 (1ps)
 tests/ref/ref job 0 (N=64 K=3 M=77 s=16): PASS, 2507 cycles
 tests/ref/ref job 1 (N=64 K=16 M=1 s=15): PASS, 11514 cycles
 tests/ref/ref: PASS
-tests passed: 18 of 18
+tests passed: 1 of 1

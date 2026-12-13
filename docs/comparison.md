@@ -1,10 +1,12 @@
 # Design comparison: base, pipeline, weight-stationary, base-optimized, ws-optimized
 
-All four designs use the same flow config: sky130A, LibreLane 3.0.14, CLOCK_PERIOD 25 ns, die 2300 × 1700 µm,
+All five designs use the same flow config: sky130A, LibreLane 3.0.14, CLOCK_PERIOD 25 ns, die 2300 × 1700 µm,
 the same densities and the same GRT, hold and DRC settings. Only `VERILOG_FILES` and the `MACROS` block differ,
-following each design's memories. Every number comes from each branch's `final/metrics.json` and from
-gate-level simulation of the final netlist on GitHub Actions. ws-optimized ran the same flow locally, at the
-user's request: the same LibreLane 3.0.14 and PDK hash, in the Ubuntu-VLSI WSL distro (`docs/ws_optimized.md`).
+following each design's memories. Every number comes from each branch's issue #1 run
+(updated 13 Dec): the same flow with both DRC checks on, run locally with LibreLane 3.0.14 and the CI PDK
+hash in the Ubuntu-VLSI WSL distro, and from gate-level simulation of that run's netlist. These runs give the
+same PPA, to the last digit, as the earlier runs in footnote ⁶: turning the DRC checks on does not change the
+layout.
 
 Reference workload (`tests/ref`): N=64 K=3, then N=64 K=16, back to back. This is the test the handout
 uses for Time.
@@ -17,10 +19,10 @@ uses for Time.
 
 | | base | pipeline | weight-stationary | base-optimized | ws-optimized |
 |---|---|---|---|---|---|
-| Flow run | conv-accel 46452158099 | 47983741337 | 48029821997 | 48106498827, then a local rerun with the antenna fix ⁴ | local, ecddbd2 ⁵ |
+| Flow run (issue #1, local) ⁶ | main fe72c4c | pipeline c9f304b | weight-stationary e748ea5 | base-optimized f9157d8 ⁴ | ws-optimized 4d5d6b2 ⁵ |
 | Cycles K=3 / K=16 | 3543 / 19956 | 3543 / 21316 ¹ | 3441 / 12400 | **2063** / 13699 | 2507 / **11514** |
 | Ref cycles (sum) | 23,499 | 24,859 ¹ | 15,841 | 15,762 | **14,021** |
-| Batch cycles (first accept → last done) | 23,500 | 22,347 | not logged | 15,763 | not logged |
+| Batch cycles (first accept → last done) | 23,500 | 22,347 | 15,842 | 15,763 | 14,022 |
 | tt setup WS @ 25 ns | +8.27 | +8.93 | +8.21 | +8.05 | **+9.90** |
 | Effective period (ns) | 16.73 | 16.07 | 16.79 | 16.95 | **15.10** |
 | **Time (ms)** | 0.393 | 0.400 ¹ | 0.266 | 0.267 | **0.212** |
@@ -57,13 +59,27 @@ Batch time is 22,347 × 16.07 ns = 0.359 ms.
 | Route DRC | 0 | 0 | 0 | 0 | 0 |
 | DRC outside the SRAM macros | 0 | 0 | 0 | 0 | 0 |
 | tt setup / hold violations | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
-| GLS: public + team + ref | not rerun ³ | PASS | PASS | PASS | PASS (18/18) |
+| Magic DRC (macros through their abstract views) | 0 | 0 | 0 | 0 | 0 |
+| KLayout DRC | 0 | 0 | 0 | 0 | 0 |
+| Max slew / max cap violations at tt ⁸ | 967 / 91 | 945 / 121 | 1,353 / 120 | 3,224 / 112 | 758 / 84 |
+| GLS: public + team + ref ⁷ | PASS (15/15) | PASS (15/15) | PASS (15/15) | PASS (15/15) | PASS (18/18) |
 
-The Magic DRC count was in the millions on every branch in these runs, all from inside the PDK SRAM macros.
-Since issue #1 both DRC checks stop the flow (no waiver): Magic checks the macros through the PDK abstract views
-(`MAGIC_DRC_MAGLEFS`), and the issue #1 runs have Magic and KLayout DRC at 0 on every branch.
+Since issue #1 both DRC checks stop the flow on any violation (no waiver). Magic checks the SRAM macros through
+the PDK abstract views (`MAGIC_DRC_MAGLEFS`: pins and obstructions), so every cell and wire of ours is checked
+and only the vendor layout inside the macros is not; KLayout checks the full GDS. Before issue #1, Magic
+reported millions of errors on every branch, all inside the SRAM macros' GDS.
 
-³ The base numbers come from the earlier run on the conv-accel repo, before the team tests and the reference test existed.
+⁶ Earlier runs, DRC checks off, same numbers: base conv-accel 46452158099, pipeline 47983741337,
+weight-stationary 48029821997, base-optimized 48106498827 plus the local antenna rerun ⁴, ws-optimized local
+ecddbd2. The base design (main) had only the conv-accel run, made before the team and reference tests existed;
+its issue #1 run on 13 Dec is the first on the main branch, and its GLS passes public, team and ref.
+
+⁷ Gate-level simulation of each issue #1 netlist (no delays, PDK macro models), re-run on 13 Dec with the
+kit's 1 Dec testbench (a test stops after 1,000 interface errors). ws-optimized has 3 extra team tests.
+
+⁸ At the tt corner, from `final/metrics.json`. The FAQ asks to list them and reduce them where possible. They
+are not part of the grade (timing is judged on tt setup slack). Reducing them needs new flow runs and is still
+open. All corners: base (main) 16,217 / 143, pipeline 16,057 / 177, weight-stationary 17,033 / 159, base-optimized 20,254 / 244, ws-optimized 16,171 / 117.
 
 ## PPA marks (relative to the best of these five)
 

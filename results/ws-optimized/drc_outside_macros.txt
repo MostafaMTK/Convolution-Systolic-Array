@@ -1,3 +1,5 @@
+issue #1 rerun (4d5d6b2), final/metrics.json: magic__drc_error__count 0, klayout__drc_error__count 0
+Magic checks the macros through the PDK abstract views, so there is nothing inside or outside to split.
+First run (ecddbd2, Magic on the full SRAM GDS):
 64-magic-drc/reports/drc.magic.lyrdb: 7143224 inside macros, 0 outside
 65-klayout-drc/reports/drc.klayout.lyrdb: 0 inside macros, 0 outside
-macros: u_img.u_bank0 (60,1220)-(540,1618), u_img.u_bank1 (1760,1220)-(2240,1618), u_out_ram.u_bank0 (60,60)-(540,458)

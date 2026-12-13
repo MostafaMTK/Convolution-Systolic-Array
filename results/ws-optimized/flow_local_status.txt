@@ -1,3 +1,4 @@
-== flow start Wed Dec  9 15:50:17 EET 2026
-[17:01:25] INFO     Flow complete.                             sequential.py:413
-== flow exit 0 Wed Dec  9 17:01:25 EET 2026
+== ws-optimized 095c3a3 start 2026-12-11T18:22:45Z
+== rtl=0
+== flow exit 0 after 136 min
+== RESULT ws-optimized rtl=0 flow=0 gls=0 checks=1 flow_min=136 total_min=155

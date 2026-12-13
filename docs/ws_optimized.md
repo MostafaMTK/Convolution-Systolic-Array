@@ -75,18 +75,22 @@ used the nix LibreLane 3.0.14 and the same PDK hash as CI (8afc834…). The argu
 Outputs are in `results/ws-optimized/`: `ppa.md`, `gls.log`, `ref_cycles.log`, `metrics.json`/`.csv`, the tt
 power report, `flow_summary.md` and `drc_outside_macros.txt`.
 
+The issue #1 rerun (11 Dec, commit 4d5d6b2: both DRC checks on, 136 min) gave the same PPA to the last digit,
+with Magic and KLayout DRC at 0. `results/ws-optimized/` now holds that run, except the tt power report,
+which is from the first run (same power).
+
 | Check | Result |
 |---|---|
 | LVS errors | 0 |
 | Antenna violating nets | 0 (647 diodes inserted) |
 | Route DRC | 0 (7 detailed-route iterations) |
 | KLayout DRC | 0 |
-| Magic DRC | 8,319,444, of which 7,143,224 in the drc report are inside the SRAM macros and **0 outside** (same as every branch) |
+| Magic DRC | **0** in the issue #1 run (macros checked through the PDK abstract views). The first run here had 8,319,444, of which 7,143,224 in the drc report were inside the SRAM macros and 0 outside |
 | tt setup / hold violations | 0 / 0 |
 | tt setup WS / hold WS | **+9.90 ns** / +0.35 ns |
 | ss corner setup WS | −2.27 ns (not graded: timing is judged at tt only, and the SRAM libs are tt-only) |
 | Max slew / cap violations at tt | 758 / 84 (all corners: 16,171 / 117) |
-| GLS public + team + ref | 18/18 PASS, same cycle counts as RTL |
+| GLS public + team + ref | 18/18 PASS, same cycle counts as RTL (again with the kit's 1 Dec testbench) |
 
 Flow problems handled:
 - The first local attempt stopped at once ("The PDK sky130A was not found"): `--pdk-root` pointed at
@@ -209,9 +213,9 @@ See `docs/comparison.md` for all five designs.
 ¹ base-optimized's time is 1.261× ws-optimized's, just past the 1.25× edge.
 
 Risk notes:
-- **Flow cleanliness.** Both are clean at signoff: LVS 0, antenna 0, route DRC 0, DRC outside macros 0, and
-  0 tt setup/hold violations. ws-optimized's flow ran locally, with the same LibreLane version and PDK hash as
-  CI, but not on Actions. ws-optimized has 758 max-slew violations at tt; these do not count in the grade.
+- **Flow cleanliness.** Both are clean at signoff: Magic and KLayout DRC 0 (issue #1), LVS 0, antenna 0, route
+  DRC 0, and 0 tt setup/hold violations. Both issue #1 runs were local, with the same LibreLane version and
+  PDK hash as CI. ws-optimized has 758 max-slew violations at tt; these do not count in the grade.
 - **Timing margin.** ws-optimized has more tt setup slack (+9.90 against +8.05 ns), and a tt hold WS of +0.35 ns.
 - **Test coverage.** ws-optimized passes 18/18 in RTL and GLS. base-optimized passes the 15 tests its flow was
   checked on, and its RTL also passes the 3 new tests (run here on origin/base-optimized 530f50f).
