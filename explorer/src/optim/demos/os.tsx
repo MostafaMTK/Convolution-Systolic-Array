@@ -357,7 +357,7 @@ export function MemDemo() {
         <Stat k="SRAM" v={opt ? '3 KB' : '6 KB'} tone={opt ? C.mac : undefined} />
         <Stat k="macro area (handout table)" v={opt ? '≈ 0.57 mm²' : '≈ 0.94 mm²'} tone={opt ? C.mac : undefined} />
         <Stat k="utilization after the flow" v={opt ? '33.0 %' : '42.8 %'} tone={opt ? C.mac : undefined} />
-        <Stat k="power (typical corner)" v={opt ? '20.6 mW' : '26.6 mW'} tone={opt ? C.mac : undefined} />
+        <Stat k="power (power__total)" v={opt ? '20.6 mW' : '26.6 mW'} tone={opt ? C.mac : undefined} />
       </div>
     </div>
   )

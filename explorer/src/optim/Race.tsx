@@ -81,17 +81,18 @@ export function Race() {
   )
 }
 
-/** The LibreLane results (local runs, typical corner, 25 ns clock target). */
+/** The issue #1 LibreLane runs of each branch (both DRC checks on, 25 ns clock target): setup slack at nom tt
+ *  (the graded corner), std cells, utilization, and power__total (the power the grade uses, the max_ff corner). */
 const SILICON: Record<string, { slack: number; cells: number; util: number; mw: number }> = {
-  base: { slack: 7.88, cells: 103338, util: 42.8, mw: 26.6 },
-  pipeline: { slack: 8.63, cells: 104918, util: 43.1, mw: 27.4 },
-  'base-optimized': { slack: 8.01, cells: 108456, util: 33.0, mw: 20.6 },
-  'weight-stationary': { slack: 7.76, cells: 97174, util: 41.8, mw: 31.3 },
+  base: { slack: 8.27, cells: 103338, util: 42.8, mw: 26.6 },
+  pipeline: { slack: 8.93, cells: 104918, util: 43.1, mw: 27.4 },
+  'base-optimized': { slack: 8.05, cells: 108456, util: 33.0, mw: 20.6 },
+  'weight-stationary': { slack: 8.21, cells: 97174, util: 41.8, mw: 31.3 },
 }
 function Silicon() {
   return (
     <details className="mt-3 text-[12px] text-sub-300">
-      <summary className="cursor-pointer select-none text-sub-200">Silicon results of the four designs (LibreLane, typical corner)</summary>
+      <summary className="cursor-pointer select-none text-sub-200">Silicon results of the four designs (LibreLane)</summary>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[520px] border-collapse font-mono text-[12px]">
           <thead><tr className="text-left text-sub-400"><th className="py-1 font-normal">design</th><th className="text-right font-normal">clock it meets</th><th className="text-right font-normal">std cells</th><th className="text-right font-normal">utilization</th><th className="text-right font-normal">power</th></tr></thead>
@@ -108,7 +109,7 @@ function Silicon() {
             })}
           </tbody>
         </table>
-        <p className="mt-1 text-[11.5px] text-sub-400">All four pass LVS, DRC and gate-level simulation, with no setup or hold violation at the typical corner (the corner the project is judged at). Time per job = cycles × clock period.</p>
+        <p className="mt-1 text-[11.5px] text-sub-400">All four pass LVS, Magic and KLayout DRC (both checks on, 0 errors) and gate-level simulation, with no setup or hold violation at the typical corner (the corner the project is judged at). Clock = 25 ns minus the setup slack at that corner; power is power__total, the value the grade uses. Time per job = cycles × clock period.</p>
       </div>
     </details>
   )
