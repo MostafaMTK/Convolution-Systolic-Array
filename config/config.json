@@ -23,7 +23,7 @@
     "CLOCK_PORT": "clk",
     "CLOCK_PERIOD": 25,
 
-    "//": "Floorplan: macros dominate the area (about 0.94 mm2 for the four of them).",
+    "//": "Floorplan: macros dominate the area (about 0.57 mm2 for the three of them).",
     "FP_SIZING": "absolute",
     "//": "Safe floorplan (run 8). At 1700 x 1300 the cells filled 54% of the free area and routing failed on congestion (runs 2, 6, 7). 2300 x 1700 leaves about 2.3x the free area (cells about 25%), macros in the corners.",
     "DIE_AREA": [0, 0, 2300, 1700],

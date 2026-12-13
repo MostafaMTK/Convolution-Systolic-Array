@@ -59,8 +59,9 @@ Batch time is 22,347 × 16.07 ns = 0.359 ms.
 | tt setup / hold violations | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 | GLS: public + team + ref | not rerun ³ | PASS | PASS | PASS | PASS (18/18) |
 
-The Magic DRC count is in the millions on every branch. It comes from inside the PDK SRAM macros, which is why
-`scripts/drc_outside_macros.py` checks outside them.
+The Magic DRC count was in the millions on every branch in these runs, all from inside the PDK SRAM macros.
+Since issue #1 both DRC checks stop the flow (no waiver): Magic checks the macros through the PDK abstract views
+(`MAGIC_DRC_MAGLEFS`), and the issue #1 runs have Magic and KLayout DRC at 0 on every branch.
 
 ³ The base numbers come from the earlier run on the conv-accel repo, before the team tests and the reference test existed.
 
