@@ -4,7 +4,9 @@
 Reads every DRC marker database (.lyrdb / .xml, KLayout format, as written by both
 Magic.DRC and KLayout.DRC) of a LibreLane run, and the macro outlines from
 config/config.json (instance location + LEF SIZE). Exits 1 if any violation is
-outside the macros. This is the evidence for the macro DRC waiver.
+outside the macros. Since issue #1 there is no DRC waiver: Magic checks the macros
+through the PDK abstract views (MAGIC_DRC_MAGLEFS) and both checks stop the flow, so
+this is a cross-check that the signoff DRC reports are 0 inside and outside the macros.
 
 Usage: scripts/drc_outside_macros.py <run dir> [PDK]
 """
