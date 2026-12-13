@@ -29,9 +29,6 @@
     "DIE_AREA": [0, 0, 2300, 1700],
     "PL_TARGET_DENSITY_PCT": 35,
 
-    "//": "Run 2 hit GRT-0116 with a small local overflow (88 of 817k resources, 45% used). Lower density spreads the cells; the detailed router fixes what is left, and the DRC checks still gate the result.",
-    "GRT_ALLOW_CONGESTION": true,
-
     "//": "Signoff GDS from KLayout: the Magic GDS has extra top cells (from the SRAM GDS), which KLayout DRC rejects (run 4). XOR of the two GDS was 0.",
     "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
 
@@ -45,9 +42,10 @@
 
     "//": "Signals may use met1-met5 (default). Run 7 limited them to met4 and got 63 shorts on met1/met2.",
 
-    "//": "Both DRC checks still run. They report but do not stop the flow, because the SRAM macros' own cells break standard rules (run 4: 16.6 M Magic errors, all inside the macros, 0 outside). scripts/drc_outside_macros.py fails CI on any violation outside the macros. Waiver: design document.",
-    "ERROR_ON_MAGIC_DRC": false,
-    "ERROR_ON_KLAYOUT_DRC": false,
+    "//": "DRC: Magic and KLayout both run, and both stop the flow on any violation (no waiver). Magic checks each SRAM macro through the PDK abstract view (maglef: pins and obstructions), so our cells and routing, also over and around the macros, are checked in full; only the vendor layout inside the macros is not re-checked.",
+    "MAGIC_DRC_MAGLEFS": ["pdk_dir::libs.ref/sky130_sram_macros/maglef/sky130_sram_1kbyte_1rw1r_32x256_8.mag", "pdk_dir::libs.ref/sky130_sram_macros/maglef/sky130_sram_2kbyte_1rw1r_32x512_8.mag"],
+    "ERROR_ON_MAGIC_DRC": true,
+    "ERROR_ON_KLAYOUT_DRC": true,
 
     "//": "The four SRAM macros. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
     "MACROS": {
