@@ -3,8 +3,7 @@
 // and where the live values of each schematic's leaves come from in this design's model
 // =============================================================================
 // The output writer has no logic view: it instantiates out_packer four times in a
-// generate loop, which the RTL reader does not draw. Nor has the pixel feeder: its ring-slot
-// arithmetic is a Verilog function, which the RTL reader does not parse.
+// generate loop, which the RTL reader does not draw.
 import type { Snapshot } from '../../sim/engine'
 import { big, pack, type LogicDef, type LogicDesign } from '../../logic/bind'
 import { FUNCTIONS } from './functions'
@@ -13,6 +12,7 @@ import type { V } from '../../logic/rtl/evaluate'
 const LOGIC: LogicDef[] = [
   { block: 'controller', file: 'controller.v', title: 'Controller', instance: () => 'u_ctrl' },
   { block: 'input_side', file: 'input_side.v', title: 'Input side', instance: () => 'u_in' },
+  { block: 'pixel_feeder', file: 'pixel_feeder.v', title: 'Pixel feeder', focus: 'row', instance: (k) => `feeder[${k}].u_feeder` },
   { block: 'psum_feeder', file: 'psum_feeder.v', title: 'Psum feeder', instance: () => 'u_pfeed' },
   { block: 'weight_feeder', file: 'weight_feeder.v', title: 'Weight feeder', instance: () => 'u_wfeed' },
   { block: 'pe_array', file: 'pe.v', title: 'Processing element', focus: 'pe', instance: (k) => `u_array.row[${k >> 3}].pos[${k & 7}].u_pe` },

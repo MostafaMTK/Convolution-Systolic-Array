@@ -3,7 +3,8 @@
 // =============================================================================
 // Enough of Verilog-2001 for rtl/*.v: module headers with ANSI ports and a parameter,
 // reg / wire / localparam / integer declarations, assign, always blocks with if / case /
-// for, blocking and nonblocking assignments, and module instances. Expressions keep their
+// for, blocking and nonblocking assignments, module instances, and functions (inlined at
+// each call as the conditional expression their body computes). Expressions keep their
 // source position, so a drawn element can quote the exact code it came from.
 // =============================================================================
 
@@ -103,9 +104,16 @@ const BIN: Record<string, number> = {
   '<': 7, '<=': 7, '>': 7, '>=': 7, '<<': 8, '>>': 8, '<<<': 8, '>>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10,
 }
 
+/** A Verilog function, kept as the expression it computes from its inputs (see inlineCall). */
+interface Func { name: string; args: string[]; value: Expr }
+
 class Parser {
   p = 0
   toks: Tok[]
+  /** functions declared so far in the module: a call is inlined where it is read */
+  funcs: Record<string, Func> = {}
+  /** localparams that only rename a per-instance parameter (PH = ROW): read as that parameter */
+  alias: Record<string, string> = {}
   constructor(toks: Tok[]) { this.toks = toks }
   get cur() { return this.toks[this.p] }
   peek(k = 1) { return this.toks[this.p + k] }
@@ -156,7 +164,16 @@ class Parser {
       const { value, width } = literal(t.v)
       return { k: 'num', value, width, text: t.v.replace(/\s/g, ''), start: t.start, end: t.end, line: t.line }
     }
-    if (t.t === 'id') { this.p++; return { k: 'id', name: t.v, start: t.start, end: t.end, line: t.line } }
+    if (t.t === 'id' && this.funcs[t.v] && this.peek().v === '(') {
+      // a function call: f(a, b) becomes f's expression with a, b in place of its inputs
+      this.p++
+      this.eat('(')
+      const args: Expr[] = [this.expr()]
+      while (this.maybe(',')) args.push(this.expr())
+      const close = this.eat(')')
+      return inlineCall(this.funcs[t.v], args, { start: t.start, end: close.end, line: t.line })
+    }
+    if (t.t === 'id') { this.p++; return { k: 'id', name: this.alias[t.v] ?? t.v, start: t.start, end: t.end, line: t.line } }
     if (this.is('(')) {
       this.eat('(')
       const e = this.expr()
@@ -277,6 +294,62 @@ class Parser {
   }
 }
 
+// ---------------------------------------------------------------------------- functions
+/**
+ * The value a function body gives its name, as one expression of its inputs: assignments to
+ * the name, in if / else, case and begin..end, become nested conditionals. `cur` is the value
+ * before the statement (null: not assigned yet). Other statements are not supported.
+ */
+function bodyValue(f: string, s: Stmt, cur: Expr | null, file: string): Expr | null {
+  switch (s.k) {
+    case 'nop': return cur
+    case 'blk': return s.body.reduce<Expr | null>((v, x) => bodyValue(f, x, v, file), cur)
+    case 'asg':
+      if (s.lhs.k !== 'id' || s.lhs.name !== f) throw new Error(`${file}: function ${f} may only assign ${f} (line ${s.line})`)
+      return s.rhs
+    case 'if': {
+      const a = bodyValue(f, s.t, cur, file), b = s.e ? bodyValue(f, s.e, cur, file) : cur
+      if (!a || !b) throw new Error(`${file}: function ${f} leaves its value unset on a path (line ${s.line})`)
+      return { k: 'tern', c: s.c, a, b, start: s.start, end: s.end, line: s.line }
+    }
+    case 'case': {
+      // case (sel) l1, l2: x; ... default: y; endcase  ->  sel == l1 || sel == l2 ? x : ... : y
+      let v = cur
+      const items = [...s.items]
+      const dflt = items.findIndex((it) => it.labels === null)
+      if (dflt >= 0) v = bodyValue(f, items.splice(dflt, 1)[0].body, cur, file)
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i], a = bodyValue(f, it.body, cur, file)
+        if (!a || !v) throw new Error(`${file}: function ${f} leaves its value unset on a path (line ${s.line})`)
+        const c = it.labels!.map((l): Expr => ({ k: 'bin', op: '==', a: s.sel, b: l, start: l.start, end: l.end, line: l.line }))
+          .reduce((x, y): Expr => ({ k: 'bin', op: '||', a: x, b: y, start: x.start, end: y.end, line: x.line }))
+        v = { k: 'tern', c, a, b: v, start: s.start, end: s.end, line: s.line }
+      }
+      return v
+    }
+  }
+  throw new Error(`${file}: function ${f}: unsupported statement at line ${s.line}`)
+}
+
+/**
+ * A call of f, inlined: f's expression with each input replaced by the call's argument. The
+ * function's own operators take the position of the call (they are drawn, and quoted, at the
+ * call); the arguments keep their own.
+ */
+function inlineCall(f: Func, args: Expr[], at: Pos): Expr {
+  if (args.length !== f.args.length) throw new Error(`${f.name} takes ${f.args.length} input(s), called with ${args.length} at line ${at.line}`)
+  const sub = (e: Expr): Expr => {
+    if (e.k === 'id') { const i = f.args.indexOf(e.name); if (i >= 0) return args[i] }
+    const out = { ...e, ...at } as Record<string, unknown>
+    for (const [key, v] of Object.entries(e)) {
+      if (Array.isArray(v)) out[key] = v.map((x) => (x && typeof x === 'object' && 'k' in x ? sub(x as Expr) : x))
+      else if (v && typeof v === 'object' && 'k' in (v as object)) out[key] = sub(v as Expr)
+    }
+    return out as unknown as Expr
+  }
+  return sub(f.value)
+}
+
 /** Does the expression read any of these names? */
 function usesAny(e: unknown, names: Set<string>): boolean {
   if (!e || typeof e !== 'object') return false
@@ -363,7 +436,11 @@ export function parseModule(file: string, src: string): Module {
         const rhs = P.expr()
         // a localparam computed from a per-instance parameter differs from copy to copy:
         // it is drawn as a wire of that parameter, not folded to the default's value
-        if (usesAny(rhs, perInstance)) {
+        if (rhs.k === 'id' && perInstance.has(rhs.name)) {
+          // only a new name for a per-instance parameter: its uses read the parameter itself
+          perInstance.add(nt.v)
+          P.alias[nt.v] = rhs.name
+        } else if (usesAny(rhs, perInstance)) {
           perInstance.add(nt.v)
           m.decls[nt.v] = { name: nt.v, kind: 'wire', width: w, line: nt.line }
           m.assigns.push({ lhs: { k: 'id', name: nt.v, start: nt.start, end: nt.end, line: nt.line }, rhs, line: nt.line, kind: 'wire', start: t.start, end: rhs.end })
@@ -382,6 +459,23 @@ export function parseModule(file: string, src: string): Module {
         }
       } while (P.maybe(','))
       P.eat(';')
+    } else if (P.maybe('function')) {
+      // function [w] name; input [w] a; ... begin ... end endfunction  (inlined where called)
+      P.maybe('automatic')
+      P.range(m.params)
+      const name = P.eat().v
+      P.eat(';')
+      const args: string[] = []
+      while (P.maybe('input')) {
+        P.range(m.params)
+        do args.push(P.eat().v); while (P.maybe(','))
+        P.eat(';')
+      }
+      const body = P.stmt()
+      P.eat('endfunction')
+      const value = bodyValue(name, body, null, file)
+      if (!value) throw new Error(`${file}: function ${name} never sets its value (line ${t.line})`)
+      P.funcs[name] = { name, args, value }
     } else if (P.maybe('assign')) {
       const lhs = P.postfix(P.primaryLhs())
       P.eat('=')

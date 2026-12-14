@@ -27,6 +27,16 @@ export const FUNCTIONS: Record<string, FunctionGroup[]> = {
     { title: 'Pending tail word (channel B)', about: 'When a row ends inside a word, the bytes left over are written on the next cycle; the weight feeder keeps off that bank.',
       signals: ['pend_en', 'pend_bank', 'pend_addr', 'pend_data', 'pend_mask', 'ib_en', 'ib_bank', 'ib_addr', 'ib_data', 'ib_mask'] },
   ],
+  'pixel_feeder.v': [
+    { title: 'Segment start, passed down the chain', about: 'A segment\'s start, image row and first column reach feeder i 8 cycles after feeder i-1.',
+      signals: ['dly', 'tc', 'ra_q', 'v0w_q'] },
+    { title: 'One read phase per feeder', about: 'Feeder i reads at phase i of every 8 cycles, all through port 1: stream B always, stream A only at a chain head. slot_of (a Verilog function, drawn inline) gives the ring slot R mod 28.',
+      signals: ['rd', 'row_a', 'row_b', 'word', 'slot_a', 'slot_b', 'rdb_addr', 'rda_en', 'rda_addr'] },
+    { title: 'S1 and S2: the read travels', about: 'The read request moves two stages while the SRAM answers and image_ram.v registers the word.',
+      signals: ['s1_read', 's1_bnk', 's1_oka', 's1_okb', 's1_col', 's2_read', 's2_bnk', 's2_oka', 's2_okb', 's2_col'] },
+    { title: 'Word buffers and the pixel', about: 'Stream B keeps the word being used and the next one; stream A comes from the feeder above (chain_in) unless this is a chain head. Pixels outside the image are 0.',
+      signals: ['dout_a', 'dout_b', 'masked_a', 'masked_b', 'nxt_a', 'nxt_b', 'new_a', 'cur_a', 'cur_b', 'v', 'pixel'] },
+  ],
   'psum_feeder.v': [
     { title: 'The command, delayed', about: 'The psum command waits while a parked psum is read back from the output RAM (128 + 64b + m).',
       signals: ['rd_addr', 'd_sw', 'd_rd'] },
