@@ -69,9 +69,11 @@ for (const { design: ds } of ALL.filter((d) => d.design.MEMORY)) {
             const jb = e.test.jobs[ji], wo = jb.N - jb.K + 1
             const got = macroOf(M, s, 'out', 0).mem[addr]
             for (let b = 0; b < 4; b++) {
-              const col = (addr & 15) * 4 + b
+              const at = M.rows.outByteAt ? M.rows.outByteAt(0, addr, b, s) : { r, c: (addr & 15) * 4 + b }
+              if (!at) continue
+              const col = at.c
               if (col >= wo) continue
-              const q = r * wo + col
+              const q = at.r * wo + col
               expect(byteOf(got, b), `${e.test.name} pixel (${r}, ${col}) at cycle ${c}`).toBe(byteOf(e.expected[ji][q >> 2], q & 3))
             }
             checked++

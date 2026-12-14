@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes iverilog reference traces (VCD) of one design's real RTL for the explorer's model tests.
 # Usage (from explorer/): bash tools/trace.sh <design> [test ...]
-#   design: base | pipeline | base-optimized | weight-stationary   (a folder of ../designs)
+#   design: base | pipeline | base-optimized | weight-stationary | ws-optimized   (a folder of ../designs)
 #   test:   a path under ../tests without the extension; default: public/p1 .. public/p6
 # Output: traces/<design>/<test>.vcd, plus the test's .in and .exp files.
 set -euo pipefail

@@ -79,14 +79,14 @@ export function MemoryView() {
     return now?.addr ?? lastAddr(hist, unit, ram, lo, hi, cycle) ?? lo
   }
   const imgAddrs = useMemo(() => { const a: number[] = []; for (let r2 = 0; r2 < Math.ceil(N / 2); r2++) for (let w = 0; w < Math.ceil(N / 4); w++) a.push(r2 * 16 + w); return a }, [N])
-  const imgHi = ROWS ? 191 : 511
+  const imgHi = ROWS ? (ROWS.imgHi ?? 191) : 511
   const imgDump = <MemDump key="dimg" {...pp} ram="img" lo={0} hi={imgHi} addrs={ROWS ? ROWS.imgAddrs(N) : imgAddrs} centre={centre('img', 0, imgHi)} rows={DUMP_ROWS}
     title="Image RAM, word by word" meaning={(b, a) => (ROWS ? ringMeaning(b, a, N, snap) : imgMeaning(b, a, N))} />
   const kerDump = <MemDump key="dker" {...pp} ram={KRAM} lo={kLo} hi={kHi} addrs={kerList} centre={centre(KRAM, kLo, kHi)} rows={Math.min(DUMP_ROWS, kerRows)}
     title={`Kernel area (${KRAM === 'img' ? 'image' : 'output'} RAM), word by word`} meaning={(b, a) => (M.kernelMeaning ?? kerMeaning)(b, a, K, kb)} />
   const bufHi = ROWS ? 255 : 127
   const bufDump = <MemDump key="dbuf" {...pp} ram="out" lo={0} hi={bufHi} centre={centre('out', 0, bufHi)} rows={DUMP_ROWS}
-    title="Output buffer (output RAM), word by word" meaning={(b, a) => (ROWS ? slotMeaning(b, a, Wout, snap) : bufMeaning(b, a, wordIn))} />
+    title="Output buffer (output RAM), word by word" meaning={(b, a) => (ROWS ? (ROWS.outMeaning ?? slotMeaning)(b, a, Wout, snap) : bufMeaning(b, a, wordIn))} />
   const unitBlock = <UnitBlock key="unit" unit={unit} snap={snap} feeder={feeder} />
   type Part = { el: React.ReactNode; w: number; h: number }
   const U: Part = { el: unitBlock, w: UNIT_W, h: UNIT_H[unit] }
@@ -456,7 +456,7 @@ function OutRowsPanel({ Wout, snap, written, acc, hist, cycle, setTip }: PanelPr
   const { ready, read } = rows.outProgress(snap)
   const cells = []
   for (let r = 0; r < Wout; r++) for (let c = 0; c < Wout; c++) {
-    const L = rows.outPixelLoc(r, c)
+    const L = rows.outPixelLoc(r, c, snap)
     const here = rows.outRowOf(L.bank, L.addr, snap) === r
     const done = here && (((written.get(`out:${L.bank}:${L.addr}`) ?? 0) >> L.byte) & 1)
     const v = byteOf(mac(snap, 'out', L.bank).mem[L.addr], L.byte)
@@ -470,22 +470,25 @@ function OutRowsPanel({ Wout, snap, written, acc, hist, cycle, setTip }: PanelPr
   const lit: { r: number; c: number; color: string; dashed?: boolean; v?: number }[] = []
   for (const a of acc) {
     if (a.ram !== 'out') continue
-    const r = rows.outRowOf(a.bank, a.addr, snap), c0 = (a.addr & 15) * 4
-    if (r < 0) continue
+    const r0 = rows.outRowOf(a.bank, a.addr, snap), c0 = (a.addr & 15) * 4
+    if (r0 < 0) continue
     for (let b = 0; b < 4; b++) {
-      if (a.unit === 'writer' && (a.mask! >> b) & 1) lit.push({ r, c: c0 + b, color: unitColor('writer'), v: byteOf(a.data!, b) })
-      if (a.unit === 'output') lit.push({ r, c: c0 + b, color: unitColor('output'), dashed: true })
+      const at = rows.outByteAt ? rows.outByteAt(a.bank, a.addr, b, snap) : { r: r0, c: c0 + b }
+      if (!at) continue
+      const { r, c } = at
+      if (a.unit === 'writer' && (a.mask! >> b) & 1) lit.push({ r, c, color: unitColor('writer'), v: byteOf(a.data!, b) })
+      if (a.unit === 'output') lit.push({ r, c, color: unitColor('output'), dashed: true })
     }
   }
   const hover = (e: React.PointerEvent<SVGRectElement>) => {
     const rr = e.currentTarget.getBoundingClientRect()
     const c = Math.floor(((e.clientX - rr.left) / rr.width) * Wout), r = Math.floor(((e.clientY - rr.top) / rr.height) * Wout)
     if (r < 0 || c < 0 || r >= Wout || c >= Wout) return setTip(null)
-    const L = rows.outPixelLoc(r, c), there = rows.outRowOf(L.bank, L.addr, snap)
+    const L = rows.outPixelLoc(r, c, snap), there = rows.outRowOf(L.bank, L.addr, snap)
     const wr = there === r ? lastWrite(hist, 'out', L.bank, L.addr, L.byte, cycle) : undefined
     setTip({ x: e.clientX, y: e.clientY, lines: [
       `output pixel (${r}, ${c})`,
-      `address ${L.addr}, byte ${L.byte} (slot ${L.addr >> 4}, word ${L.addr & 15})`,
+      `address ${L.addr}, byte ${L.byte} (${rows.outWhere ? rows.outWhere(L) : `slot ${L.addr >> 4}, word ${L.addr & 15}`})`,
       there === r ? `value ${byteOf(mac(snap, 'out', L.bank).mem[L.addr], L.byte)}${r < read ? ', already read' : r < ready ? ', row complete' : ''}` : r < read ? 'read; its slot now holds a later row' : 'not written yet',
       wr ? `written by the output writer at cycle ${wr.cycle}` : '',
     ].filter(Boolean) })

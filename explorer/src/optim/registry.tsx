@@ -8,6 +8,7 @@ const BY_ID: Record<string, () => Promise<{ Optim: ComponentType }>> = {
   'base-optimized': () => import('../designs/base-optimized/optim'),
   pipeline: () => import('../designs/pipeline/optim'),
   'weight-stationary': () => import('../designs/weight-stationary/optim'),
+  'ws-optimized': () => import('../designs/ws-optimized/optim'),
 }
 
 export const OptimTab: LazyExoticComponent<ComponentType> | null =

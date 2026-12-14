@@ -70,10 +70,19 @@ export interface RowLayout {
   imgRowOf: (bank: number, addr: number, s: Snapshot) => number
   imgAddrs: (N: number) => number[]
   imgText: string[]
-  outPixelLoc: (r: number, c: number) => Loc
+  /** where output pixel (r, c) lives (s: for a design whose output layout depends on the job) */
+  outPixelLoc: (r: number, c: number, s: Snapshot) => Loc
   /** the output row an output-RAM address holds at s (-1: none) */
   outRowOf: (bank: number, addr: number, s: Snapshot) => number
   outText: string[]
+  /** the last image-RAM address of the ring (default 191) */
+  imgHi?: number
+  /** the output pixel byte b of an output-RAM address holds at s (default: row slots of 16 words) */
+  outByteAt?: (bank: number, addr: number, byte: number, s: Snapshot) => { r: number; c: number } | null
+  /** what an output-RAM word holds, for the word-by-word dump (default: its row slot) */
+  outMeaning?: (bank: number, addr: number, Wout: number, s: Snapshot) => string
+  /** where an output pixel's address sits, for its tooltip (default: slot and word) */
+  outWhere?: (L: Loc) => string
   /** output rows complete / read by the output side */
   outProgress: (s: Snapshot) => { ready: number; read: number }
 }

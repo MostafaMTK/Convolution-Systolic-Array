@@ -10,8 +10,9 @@ import { base } from './base'
 import { pipeline } from './pipeline'
 import { baseOptimized } from './base-optimized'
 import { weightStationary } from './weight-stationary'
+import { wsOptimized } from './ws-optimized'
 
-export const DESIGNS: DesignDef[] = [base, pipeline, baseOptimized, weightStationary]
+export const DESIGNS: DesignDef[] = [base, pipeline, baseOptimized, weightStationary, wsOptimized]
 
 // The hash is the only part of the address a hosted copy (a shared artifact page) passes on.
 const fromHash = (): string | null => {
