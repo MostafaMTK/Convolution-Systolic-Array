@@ -1,7 +1,12 @@
 # Config optimization plan: base-optimized
 
-Plan written 14 Dec, to be executed later. Goal: better graded PPA for base-optimized **by changing
-`config/config.json` only** (no RTL change), with the flow staying clean and every rule kept.
+Plan written 14 Dec, revised 14 Dec (knob list, predictions, safety steps, fallback). To be executed when the
+team says so. Goal: better graded PPA for base-optimized **by changing `config/config.json` only** (no RTL
+change), with the flow staying clean and every rule kept.
+
+Files for running it are prepared in `~/opt-base-optimized/opt/` (section 6), with the stage-1 configs
+(`config/opt-p23.json`, `opt-p21_5.json`, `opt-p20.json`). No flow has been run. The scripts were dry-checked:
+GLS and the collector on the issue #1 netlist reproduce its PASS, 15,762 cycles and T/A/E.
 
 ## 1. What is graded, and what the config can move
 
@@ -18,9 +23,19 @@ Baseline (issue #1 run, CLOCK_PERIOD 25 ns): T 0.267 ms, A 1.267 mm², E 5.50 µ
 
 Rules that do not move: FAQ timing keys stay untouched (no `PNR_SDC_FILE`/`SIGNOFF_SDC_FILE`, no change to
 `IO_DELAY_CONSTRAINT`, `CLOCK_UNCERTAINTY_CONSTRAINT`, `CLOCK_TRANSITION_CONSTRAINT`,
-`TIME_DERATING_CONSTRAINT`, `OUTPUT_CAP_LOAD`, `SYNTH_DRIVING_CELL`, `SYNTH_CLK_DRIVING_CELL`); both DRC checks
-stay on; DRC/LVS/XOR/antenna 0; 0 tt setup and hold violations; GLS must pass (the netlist changes with the
-config); paths stay relative; SRAM total unchanged.
+`TIME_DERATING_CONSTRAINT`, `OUTPUT_CAP_LOAD`, `SYNTH_DRIVING_CELL`, `SYNTH_CLK_DRIVING_CELL`). Also left alone,
+though not forbidden: `MAX_FANOUT_CONSTRAINT` and `MAX_TRANSITION_CONSTRAINT` (relaxing them would look like
+gaming the slew/cap rules), `GRT_ALLOW_CONGESTION` (removed for issue #1). Both DRC checks stay on with no
+waiver; DRC/LVS/XOR/antenna 0; 0 tt setup and hold violations; GLS must pass; paths stay relative; SRAM total
+unchanged. A candidate that fails a check is dropped, never patched around.
+
+**FAQ re-check (15 Dec).** The config rules above are unchanged. New since 13 Dec:
+
+- Grading uses Icarus Verilog 12.0 (`/usr/bin/iverilog`); `scripts/sim.sh` now calls it by full path, so the GLS of
+  every candidate uses it, also from inside a nix-shell.
+- The overlapped (bonus) version goes in the same branch as the submitted design, with its own
+  `config/config_overlapped.json` and `final_overlapped/` from its own clean run. This plan only optimizes the base
+  config; if a bonus version is submitted, keep time for its run (about 70 min plus GLS) before 20 Dec, 23:59.
 
 ## 2. What the current run says (analysis of `config/runs/local`)
 
@@ -40,7 +55,7 @@ Their delay after the falling edge is about 4.45 ns, so the effective period fol
 combinational logic 0.4 %, leakage ≈ 0. All of it is computed at the SDC clock frequency, so
 `power__total` ≈ K / P.
 
-**Consequence for CLOCK_PERIOD.** With power ∝ 1/P, `Time × Energy ∝ eff(P)² / P`. Using the table:
+**Consequence for CLOCK_PERIOD.** With power ∝ 1/P, `Time × Energy ∝ eff(P)² / P`:
 
 | P (ns) | eff (ns) | Time | Energy | T × E (vs P = 25) |
 |---|---|---|---|---|
@@ -50,88 +65,161 @@ combinational logic 0.4 %, leakage ≈ 0. All of it is computed at the SDC clock
 | 19 | 14.7 | −13.3 % | +14 % | 0.99 |
 | 17 | 14.3 | −15.6 % | +24 % | 1.05 |
 
-So the model predicts the best clock near **21–22 ns** (about −6 % on T·A·E, −10 % on Time), where the
-half-cycle path meets the `in_ready` output path. Going lower buys little time (the full-cycle paths take over
-near 14 ns) and costs energy. The model ignores that the tools re-optimize under a tighter clock, so it must
-be checked by runs (stage 1).
+The model puts the best clock near **21–22 ns**. Below that, Time gains little (register-to-register paths
+need ≈ 14.1 ns whatever the config) and Energy rises. The tools re-optimize under a tighter clock, so stage 1
+measures it.
 
-**Hold repair runs at every corner.** The resizer steps load all nine STA corners (ss, tt, ff), so hold is
-also repaired at the fast corners, where the SRAM uses the tt-only `.lib` anyway. Only tt is graded
-(`HOLD_VIOLATION_CORNERS` and `TIMING_VIOLATION_CORNERS` are already `*tt*`). The run has 3,558
-`dlygate4sd3` delay cells: limiting repair to tt corners should remove most of them (stdcell area and some
-flip-flop-side power).
+**Hold repair.** The resizer loads all nine STA corners, so hold is repaired at the fast corners too, and with
+margins of 0.15 ns (placement) and 0.1 ns (after global routing). The run has 3,558 `dlygate4sd3` delay cells
+(about 5 % of stdcell area). Only tt is graded (`HOLD_VIOLATION_CORNERS` and `TIMING_VIOLATION_CORNERS` are
+already `*tt*`).
 
-**Flow time.** A full run takes 70 min, but the graded numbers come from post-route STA (step 56,
-`OpenROAD.STAPostPNR`), reached after 25 min. Magic DRC (20 min) and KLayout DRC (18 min) cannot change PPA.
+**Placement history (from config.json):** 1700 × 1300 µm failed routing on congestion; the image macros side by
+side in the die centre did not finish detailed routing in 6 h. Macro and density moves are the risky knobs.
 
-## 3. Method: staged coordinate search with a fast proxy run
+**The flow after step 56 does not change the design.** Checked on the issue #1 run:
 
-Why this method: each evaluation costs 25 min (screening) to 95 min (full), so the budget is about 15–30
-evaluations; there are few knobs that matter, their effects are mostly monotone or single-peaked, and the
-flow is deterministic (same config → same result, checked on the issue #1 reruns). That suits a **model-guided
-1-D search on CLOCK_PERIOD followed by greedy coordinate descent** on the other knobs, run in parallel
-batches of 3. Bayesian optimization (for example Optuna TPE) would need 30+ evaluations to beat it and is
-harder to explain in the design document; keep it as an optional last stage if time is left.
+- by step 56 (`OpenROAD.STAPostPNR`): detailed routing (45), its DRC checker (48), antenna check (47),
+  disconnected pins (50), fill insertion (53), RCX (55) and the signoff STA (56);
+- `final/nl/conv_accel.nl.v` (what GLS simulates; zero delay, no SDF) is byte-identical to the netlist of step
+  53; netlist, odb/def and spef are the same in the state before step 56 and after step 76;
+- steps 72–75 (setup/hold/slew/cap checkers) only read step 56's numbers.
 
-**Screening run** = LibreLane `--to OpenROAD.STAPostPNR` with its own `--run-tag`: post-route PPA in about
-25 min. **Confirmation run** = full flow + GLS + checks + `final/` rules, only for the winner of each stage.
+So **PPA, timing and the GLS result are final at step 56.** What only the rest of the flow can show: XOR (62),
+Magic and KLayout DRC (64–67), overlap (69), LVS (70–71). A full run takes 70 min; step 56 is reached at 25 min.
 
-**Acceptance rule:** a change is kept if it lowers `J` by more than 1 % (small changes can move results by
-±1 % chaotically), with 0 tt setup/hold violations and slack ≥ 0.10 ns margin. Ties are broken by fewer max
-slew/cap violations (the FAQ asks to reduce them).
+## 3. Knobs
 
-### Stage 1 — CLOCK_PERIOD (biggest lever)
+All names checked in the run's `resolved.json` (LibreLane 3.0.14). Risk = chance of a late DRC/LVS/route
+failure.
 
-- Batch 1 (parallel): P = 23, 21.5, 20. Batch 2 around the best: ±0.75 ns (golden-section style).
-- Check the model: `power__total` should scale ≈ 25/P; eff should follow the table. If eff drops more than
-  predicted (tools fix the `in_ready` path when constrained), extend the search lower (19, 18).
-- Expected: P ≈ 21–22 ns, T·A·E −5 to −7 %.
+| # | Knob | Now | Try | Expected effect | Risk |
+|---|---|---|---|---|---|
+| P | `CLOCK_PERIOD` | 25 | 23, 21.5, 20, then ±0.75 | Time −10 %, Energy +4 % (section 2) | low |
+| K1 | `PL_/GRT_RESIZER_HOLD_SLACK_MARGIN` | 0.15 / 0.1 | 0.05 / 0.05 | fewer hold delay cells: stdcell −2 to −4 % | low |
+| K2 | `RSZ_CORNERS` | all 9 | the three tt corners | hold repaired only where graded: stdcell −3 to −6 %. **Team to confirm** this reading of "timing is judged at tt". | low (rule question) |
+| K3 | `PL_TIMING_DRIVEN` | false | true | shorter SRAM → register and `in_ready` paths; lower eff | low |
+| K4 | CTS: `CTS_SINK_CLUSTERING_SIZE` / `_MAX_DIAMETER` | default | 30 / 60 | fewer clock buffers: clock power (42 %) down | low |
+| K5 | CTS buffers: `CTS_CLK_BUFFERS` / `CTS_DISTANCE_BETWEEN_BUFFERS` | clkbuf 8/4/2, 0 | without clkbuf_8; 100 µm | lower clock-tree power, maybe more skew | low |
+| K6 | `DESIGN_REPAIR_BUFFER_INPUT_PORTS` / `_OUTPUT_PORTS` | true / true | false on outputs | `in_ready` path, fewer buffers | low |
+| K7 | `PL_TARGET_DENSITY_PCT` | 35 | 45, 55 | shorter wires: clock power and delay down | **high** (congestion) |
+| K8 | `SYNTH_STRATEGY` | AREA 0 | AREA 2, DELAY 1 | stdcell area vs path delay | low |
+| K9 | Synthesis: `SYNTH_ABC_BUFFERING`, `SYNTH_SIZING` | false, false | true | path delay | low |
+| K10 | Setup repair: `PL_/GRT_RESIZER_SETUP_SLACK_MARGIN`, `*_SETUP_MAX_BUFFER_PCT`, `RUN_POST_CTS_RESIZER_TIMING` | 0.05/0.025, 50, true | smaller / off | fewer setup buffers when slack is ample | low |
+| K11 | `DESIGN_REPAIR_MAX_SLEW_PCT` / `_MAX_CAP_PCT` | 20 | 30 | fewer max slew/cap warnings (FAQ); small area cost | low |
+| K12 | Macro locations (`MACROS.instances`) | corners | image macros moved 150–300 µm toward the logic | shorter SRAM paths: the biggest lever after P | **high** (6 h failed route before) |
 
-### Stage 2 — knobs at the chosen P (one batch of 3 per knob, greedy)
+K12 is run last and only if time is left; never the centre placement that already failed.
 
-Ordered by expected gain:
+## 4. Predicted result
 
-| # | Knob | Values | Expected effect |
+| Axis | Realistic | Best case | From |
 |---|---|---|---|
-| K1 | `RSZ_CORNERS` = tt corners only (hold repaired where it is graded) | default / `["nom_tt_025C_1v80","min_tt_025C_1v80","max_tt_025C_1v80"]` | fewer hold delay cells: stdcell area −3 to −6 %; must keep tt hold 0. **Team to confirm** this reading of "timing is judged at tt". |
-| K2 | `PL_TIMING_DRIVEN` | false (now) / true | shorter wires on the SRAM → register and `in_ready` paths → lower eff, lets P drop further |
-| K3 | `PL_TARGET_DENSITY_PCT` | 35 (now) / 45 / 55 | denser placement → shorter clock and data wires → less clock switching power (42 % of power); watch routing congestion |
-| K4 | CTS: `CTS_SINK_CLUSTERING_SIZE` / `CTS_SINK_CLUSTERING_MAX_DIAMETER` | defaults / larger clusters (e.g. 30 / 60 µm) | fewer clock buffers → lower clock power |
-| K5 | `SYNTH_STRATEGY` | AREA 0 (now) / AREA 2 / DELAY 1 | stdcell area vs path delay trade |
-| K6 | Resizer setup margins `PL_/GRT_RESIZER_SETUP_SLACK_MARGIN`, `*_SETUP_MAX_BUFFER_PCT` | defaults / smaller | fewer setup buffers when slack is ample |
-| K7 | `DESIGN_REPAIR_MAX_SLEW_PCT` / `_MAX_CAP_PCT` | 20 (now) / 30 | fewer max slew/cap warnings (FAQ); small area cost |
+| Time | −10 % (0.240 ms) | −13 to −14 % (≈ 0.229 ms) | P ≈ 21.5, then K3/K12 |
+| Area | −2 to −3 % | −4 % | K1/K2 (macro area 0.572 mm² is fixed) |
+| Energy | +2 to +4 % | ≈ 0 % | faster clock, partly paid back by K4/K5/K1 |
+| **T·A·E** | **−8 to −10 %** | **−15 %** | |
 
-After stage 2, **re-run stage 1 once** (±1 ns around P): K1–K3 move the path delays, so the best P moves.
+Hard floor: register-to-register paths ≈ 14.1 ns → Time cannot go below ≈ 0.225 ms without RTL changes. Marks
+are banded against the class best, so a 10 % gain changes a mark only if it crosses a band edge.
+
+## 5. Method: staged coordinate search with a fast screening run
+
+Each evaluation costs 25 min (screening) to 70 min (full), so the budget is about 15–30 evaluations. Few knobs
+matter and their effects are mostly monotone or single-peaked, and the flow is deterministic. So: a
+model-guided 1-D search on CLOCK_PERIOD, then greedy coordinate descent on the knobs, in parallel batches of
+3. (Bayesian optimization would need 30+ evaluations to beat it.)
+
+### Screening run (every candidate)
+
+1. LibreLane `--run-tag opt-<name> --to OpenROAD.STAPostPNR`: post-route PPA in about 25 min.
+2. **Gate checks at step 56** (from its `state_out.json`): tt setup and hold violations 0, tt setup WS ≥ 0.10 ns,
+   `route__drc_errors` 0, `antenna__violating__nets` 0, `design__disconnected_pin__count` 0. A candidate that
+   fails one is rejected.
+3. **GLS on the step-56 netlist** (public + team + ref tests, kit testbench): about 10–15 min (public + ref took
+   9.5 min on the baseline netlist), and the result is the final one (section 2). The ref test also re-measures
+   the cycle count. A screening run is therefore about 40 min in all.
+4. Collected into one table: P, eff, T, A, E, J, gate checks, GLS, slew/cap counts.
+
+**Acceptance rule:** a change is kept if it lowers `J` by more than 1 % (the flow moves results by about ±1 %
+chaotically) and passes every gate check. Ties are broken by fewer max slew/cap violations.
+
+### Confirmation (resume, do not rerun)
+
+A candidate is confirmed by **resuming its own screening run** from step 57 (`--run-tag opt-<name> --from
+OpenROAD.IRDropReport`, no `--overwrite`: LibreLane starts from the run's latest `state_out.json`). The confirmed
+run is then the very run that was screened, with the same netlist. Check on the first resume that the step-53
+netlist md5 is unchanged; if resuming ever fails, rerun in full and compare the netlist md5.
+
+### Stage 1 — CLOCK_PERIOD
+
+- Batch 1: P = 23, 21.5, 20. Batch 2 around the best: ±0.75 ns.
+- Check the model: `power__total` ≈ 25/P scaling; eff along the table. If eff drops more than predicted, extend
+  lower (19, 18).
+- **Bank it:** as soon as P is chosen, confirm the clock-only config (resume to the end + full checks) while
+  stage 2 screens in parallel. This is the fallback (section 5, fallback).
+
+### Stage 2 — knobs at the chosen P (greedy)
+
+Low-risk knobs first, in batches of 3: K1, K3, K4 → K5, K6, K8 → K9, K10, K11 → K2 (once the team agrees) →
+K7 (45, then 55) → K12 (only with time left). Each batch starts from the best accepted config so far. After
+stage 2, re-check P once (±1 ns): the knobs move the path delays.
 
 ### Stage 3 — confirm and adopt
 
-1. Full flow of the best config; all checks (DRC 0/0, LVS, XOR, antenna, 0 tt violations), GLS public + team
-   + ref with the kit testbench, `final/` per the FAQ (13 Dec).
-2. PPA table against the baseline; update `docs/design.md` (decisions with their numbers, PPA, slew/cap list)
-   and `docs/comparison.md`.
-3. The team agrees; then the agreed `final/` goes onto `main` (not before).
+1. Resume the **top 2–3** candidates to the end **in parallel**, not only the winner. All checks: Magic and
+   KLayout DRC 0, LVS, XOR, overlap, antenna 0, 0 tt violations; GLS already done at step 56; `final/` per the FAQ.
+2. The best one that passes everything is adopted: its config becomes `config/config.json`.
+3. PPA table against the baseline; update `docs/design.md` (decisions with numbers, PPA, slew/cap list) and
+   `docs/comparison.md`.
+4. The team agrees; then the agreed `final/` goes onto `main` (not before).
 
-## 4. Running it on this PC
+### Fallback: if every confirmed candidate fails
 
-- One clone `~/opt-base-optimized` (branch base-optimized). Each candidate is a config file next to the original
-  (`config/opt-<name>.json` = the original plus the overrides, so `dir::` paths still resolve), run with
-  `--run-tag opt-<name> --to OpenROAD.STAPostPNR`.
-- Up to **3 runs in parallel** (24 cores, WSL at its default 15 GB): check peak RAM on the first batch and drop to
-  2 if free RAM goes under 2 GB. Low CPU priority (`nice`), no RAM caps, WSL memory left at its default.
-- A small script collects per run: CLOCK_PERIOD, tt setup/hold WS and violations, eff, stdcell area,
-  `power__total`, T, A, E, J, slew/cap counts, runtime → one CSV and a dashboard table.
-- Delete screening run folders after their metrics are collected (about 2–3 GB each).
+- **The worst case is the current config**, which passes everything. Nothing is adopted before it passes.
+- The banked clock-only config keeps most of the gain (P is about −10 % of Time).
+- **Read the failure.** Each candidate is the banked config plus a known list of knobs, so the failure points at
+  one:
 
-**Budget:** stage 1 ≈ 2 batches (1 h), stage 2 ≈ 7 batches (3 h), stage-1 re-check 1 batch, confirmation
-≈ 1.5 h → about **6–7 hours** of machine time, mostly unattended. Leave a day before the 19–20 Dec
-submission for the design document and the team's decision.
+| Fails in | Usual cause | Response |
+|---|---|---|
+| Magic/KLayout DRC near the macros | K12 macro moves, K7 density | put the macros back / density one step down |
+| DRC in crowded areas, failed detailed route | K7 density | lower density, or default 35 |
+| Antenna | longer wires after placement changes | back off that knob; diode settings only as a last resort |
+| LVS / overlap | rare from config; fill or diodes | revert the last placement or antenna change |
+| tt setup/hold | caught at step 56, never a late surprise | — |
 
-## 5. Risks
+- Rerun with the guilty knob reverted or softened, keeping the safe knobs (P, hold margins, CTS).
+- **Stop rule:** after two rounds of backing off that still fail, adopt the last config that passed, keeping a
+  day before the 19–20 Dec submission for the design document and the team's decision.
 
-- **Model error:** the eff(P) lines come from one run; the tools re-optimize under a new clock. Stage 1 measures
-  it before anything is adopted.
-- **K1 (tt-only hold repair)** changes hold at the fast corners, which are not graded; confirm with the team
-  (and, if in doubt, with the course staff) before adopting it.
-- **Congestion** at higher density (K3): a failed detailed route costs a full screening slot; start at 45 %.
-- **GLS** must be rerun on every adopted netlist: a config change can never break function, but the check is
-  required for the submitted run.
+## 6. Running it on this PC (prepared in `~/opt-base-optimized/opt/`)
+
+- Clone `~/opt-base-optimized` (base-optimized at 44724f4, the pushed head; pushing from it is blocked by a hook).
+  Candidate configs are `config/opt-<name>.json` = the original plus overrides, next to the original so `dir::`
+  paths resolve.
+- Scripts (none started yet):
+  - `make_config.py <name> [--from <config>] KEY=JSON ...` → `config/opt-<name>.json`
+  - `screen.sh <name> [jobs]` → flow to step 56, then `gls.sh`; log in `~/flow-logs/opt/`
+  - `batch.sh <name> <name> <name>` → up to 3 screens in parallel, 8 threads each, then `collect.py`
+  - `gls.sh <name>` → GLS of the step-56 netlist in its own folder (parallel-safe)
+  - `finish.sh <name>` → resume from step 57 to the end, netlist md5 check, full check summary
+  - `collect.py` → `opt/results.csv` and `opt/results.md` (baseline row from the issue #1 run)
+  - `prune.sh <name>` → keep the metrics, delete a losing run's folder (≈ 6.6 GB each)
+  - `candidates.sh` → the stage-1 and stage-2 configs (stage 2 takes the chosen base config and P)
+- Up to **3 runs in parallel** (24 cores, `-j 8` each, WSL at its default 15 GB): check peak RAM on the first
+  batch and drop to 2 if free RAM goes under 2 GB. Low CPU priority (`nice`), no RAM caps.
+
+**Budget:** stage 1 ≈ 2 batches (1 h) + banking (45 min, in parallel), stage 2 ≈ 5–7 batches (2.5–3.5 h), P
+re-check 1 batch, confirmation ≈ 1 h in parallel → about **6–7 hours** of machine time, mostly unattended.
+
+## 7. Risks
+
+- **Model error:** the eff(P) lines come from one run; stage 1 measures them before anything is adopted.
+- **K2 (tt-only hold repair)** changes hold at the fast corners, which are not graded; confirm with the team
+  (and, if in doubt, with the course staff) before adopting it. K1 gets much of the same gain without that
+  question.
+- **Congestion** at higher density (K7) or with moved macros (K12): a failed detailed route costs a screening
+  slot (or hours); both are run last and start with the smallest step.
+- **Late check failures** (DRC/LVS after step 56): handled by the parallel confirmation of 2–3 candidates and
+  the fallback above.

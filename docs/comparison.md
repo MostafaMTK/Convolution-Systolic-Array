@@ -120,7 +120,7 @@ the order: base-optimized leads on area and energy and is within 0.5% of weight-
 - Area is about equal to base: the stdcell area is a little lower, and it keeps the same 6 KB of macros.
 
 **Base-optimized (output-stationary).**
-- The biggest single win is memory. The image is held as a 32-row ring and the kernel sits in the image
+- The biggest single win is memory. The image is held as a 24-row ring and the kernel sits in the image
   macros, so 6 KB of SRAM in 4 macros becomes 3 KB in 3 macros. Macro area drops 40% (0.951 → 0.572 mm²).
   The ring also lets image loading overlap compute.
 - Time comes from:
@@ -182,6 +182,10 @@ unless it saved more than 15% of the time.
 - For the **bonus**, the pipeline branch already shows overlapped jobs with a clean flow. Porting its job
   overlap (second kernel slot, per-job config copies, output job queue) onto base-optimized would combine both.
   The base-optimized image ring and its overlapped loading make the porting simpler than it was for base.
+  - **Layout rule (FAQ, 15 Dec):** the overlapped version goes in the same branch as the submitted design
+    (`rtl/files_overlapped.f`, `config/config_overlapped.json`, `final_overlapped/`), not in its own branch.
+  - Beside base-optimized, the pipeline's batch cycles are worse (22,347 against 15,763), so as it stands it only
+    shows a gain beside the old base.
 - **Possible gain:** CLOCK_PERIOD was kept at 25 ns on every branch so the comparison stays fair. All designs
   have about 8 ns of positive slack, and the grade already credits it through the effective period. Lowering
   CLOCK_PERIOD towards 17 ns would make the tools work harder on the critical path, which may shave a few
