@@ -22,6 +22,12 @@ Each of the 64 PEs owns one output pixel of the current 8 × 8 output tile and k
 - finished sums move **up** through the `acc` registers and leave from the top edge, one tile row every
   2 cycles, into 8 rescale units.
 
+**Which edge the results leave from.** The FAQ (updated 7 Dec) lets the PEs of "the last row and of the
+right column" send results out. Here they leave from one edge row only, the row where the tokens enter,
+drawn as row 0 at the top; inner PEs pass their sums to a neighbour and have no connection to the outside.
+Drawn upside down (row *i* renamed 7 − *i*), the same netlist has its results leaving the last row. **To
+confirm with the TA (team)** that the rule is about edge PEs and not about the drawing.
+
 Row *i* does row 0's work *i* cycles later (the token's skew); the pixel feeders receive their commands
 through a register chain with the same skew, so every row stays consistent.
 
@@ -147,12 +153,19 @@ From `final/metrics.json` and gate-level simulation of `final/nl/conv_accel.nl.v
 | 2063 / 13699 / 15762 | +8.05 ns | 16.95 ns | **0.267 ms** | 0.695 mm² | 0.572 mm² | **1.267 mm²** | 20.58 mW | **5.50 µJ** |
 
 Signoff: tt setup and hold violations 0 (hold WS +0.38 ns), route DRC 0, Magic and KLayout DRC 0, LVS 0,
-XOR 0, antenna 0. GLS passes public 6/6, team 8/8 and ref 1/1 with the kit's 1 Dec testbench.
+XOR 0, antenna 0. GLS passes public 6/6, team 8/8 and ref 1/1 with the kit's 1 Dec testbench and Icarus
+Verilog 12.0, the grading version. Tests: `tests/public/` (kit), `tests/team/` and `tests/ref/` (ours).
 
 ## 8. Bonus: overlapped jobs beside the base — TODO (team)
 
-To confirm: which overlapped version is presented. The existing one is the `pipeline` branch (base design
-plus a second kernel slot, per-job config copies and a 2-entry output job queue). Issue #1 runs, same flow:
+**Where it goes (FAQ, 15 Dec):** in this same repository and branch, not in a branch of its own:
+`rtl/files_overlapped.f`, `config/config_overlapped.json` and `final_overlapped/` (same file rules as
+`final/`). Top module `conv_accel` with the same ports; testbench, tests, `config/lib/` and this document are
+shared. This section sets its area, power and batch total cycles beside the base design's.
+
+**To decide:** which overlapped version is presented. The existing one is the `pipeline` branch: the first
+base design (`main`) plus a second kernel slot, per-job config copies and a 2-entry output job queue. It is not
+yet in the layout above, and it overlaps the `main` design, not this one. Issue #1 runs, same flow:
 
 | | base (`main`) | overlapped (`pipeline`) |
 |---|---|---|
@@ -160,6 +173,10 @@ plus a second kernel slot, per-job config copies and a 2-entry output job queue)
 | Power (mW) | 26.58 | 27.44 (+3.3 %) |
 | Batch total cycles, `tests/ref` | 23,500 | 22,347 (−4.9 %) |
 | Batch total cycles, `t05_stalls` | 10,404 | 7,714 (−26 %) |
+
+Beside this design, which needs 15,763 batch cycles on `tests/ref` without overlapping jobs, the `pipeline`
+version is slower (22,347) and larger. An overlapped version of this design would need the same additions
+ported here, plus its own clean flow run and GLS.
 
 ## 9. Who did what — TODO (team)
 
