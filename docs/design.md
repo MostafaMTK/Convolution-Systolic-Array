@@ -22,11 +22,9 @@ Each of the 64 PEs owns one output pixel of the current 8 × 8 output tile and k
 - finished sums move **up** through the `acc` registers and leave from the top edge, one tile row every
   2 cycles, into 8 rescale units.
 
-**Which edge the results leave from.** The FAQ (updated 7 Dec) lets the PEs of "the last row and of the
-right column" send results out. Here they leave from one edge row only, the row where the tokens enter,
-drawn as row 0 at the top; inner PEs pass their sums to a neighbour and have no connection to the outside.
-Drawn upside down (row *i* renamed 7 − *i*), the same netlist has its results leaving the last row. **To
-confirm with the TA (team)** that the rule is about edge PEs and not about the drawing.
+**Which edge the results leave from.** Results leave from one edge row only, row 0 at the top; inner PEs
+pass their sums to a neighbour and have no connection to the outside. The FAQ (updated 16 Dec) lets edge PEs
+send results out from any edge of the array, and the TA confirmed by email that this design is acceptable.
 
 Row *i* does row 0's work *i* cycles later (the token's skew); the pixel feeders receive their commands
 through a register chain with the same skew, so every row stays consistent.
