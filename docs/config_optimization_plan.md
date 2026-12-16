@@ -1,7 +1,7 @@
 # Config optimization plan: base-optimized
 
-Plan written 14 Dec, revised 14 Dec (knob list, predictions, safety steps, fallback). To be executed when the
-team says so. Goal: better graded PPA for base-optimized **by changing `config/config.json` only** (no RTL
+Plan written 14 Dec, revised 16 Dec (FAQ of 16 Dec, memory and thread limits, final run). To be executed when
+the team says so. Goal: better graded PPA for base-optimized **by changing `config/config.json` only** (no RTL
 change), with the flow staying clean and every rule kept.
 
 Files for running it are prepared in `~/opt-base-optimized/opt/` (section 6), with the stage-1 configs
@@ -12,7 +12,8 @@ GLS and the collector on the issue #1 netlist reproduce its PASS, 15,762 cycles 
 
 From the handout (Evaluation) and FAQ:
 
-- **Time** = ref cycles × (CLOCK_PERIOD − worst tt setup slack). Cycles are fixed by the RTL: 15,762.
+- **Time** = ref cycles × (CLOCK_PERIOD − setup worst slack at `nom_tt_025C_1v80`, the corner the handout names).
+  Cycles are fixed by the RTL: 15,762.
 - **Area** = stdcell area + macro area. Macro area is fixed (0.572 mm²); stdcell area is 0.695 mm².
 - **Energy** = `power__total` × Time. `power__total` is the **max_ff corner** value (20.58 mW; tt is 18.14 mW).
 - Each axis is marked against the best design in the class (1 within 1.25×, 0.75 within 2×, …). Because the
@@ -29,13 +30,15 @@ gaming the slew/cap rules), `GRT_ALLOW_CONGESTION` (removed for issue #1). Both 
 waiver; DRC/LVS/XOR/antenna 0; 0 tt setup and hold violations; GLS must pass; paths stay relative; SRAM total
 unchanged. A candidate that fails a check is dropped, never patched around.
 
-**FAQ re-check (15 Dec).** The config rules above are unchanged. New since 13 Dec:
+**FAQ re-check (16 Dec).** The config rules above are unchanged. New since 13 Dec:
 
 - Grading uses Icarus Verilog 12.0 (`/usr/bin/iverilog`); `scripts/sim.sh` now calls it by full path, so the GLS of
   every candidate uses it, also from inside a nix-shell.
+- Results may leave the array from any edge, and the TA accepted the design by email. So the RTL is final for this
+  plan: no row flip.
 - The overlapped (bonus) version goes in the same branch as the submitted design, with its own
-  `config/config_overlapped.json` and `final_overlapped/` from its own clean run. This plan only optimizes the base
-  config; if a bonus version is submitted, keep time for its run (about 70 min plus GLS) before 20 Dec, 23:59.
+  `config/config_overlapped.json` and `final_overlapped/` from its own clean run. It is done **after** this plan;
+  keep time for its run (about 70 min plus GLS) before 20 Dec, 23:59.
 
 ## 2. What the current run says (analysis of `config/runs/local`)
 
@@ -157,7 +160,8 @@ netlist md5 is unchanged; if resuming ever fails, rerun in full and compare the 
 - Check the model: `power__total` ≈ 25/P scaling; eff along the table. If eff drops more than predicted, extend
   lower (19, 18).
 - **Bank it:** as soon as P is chosen, confirm the clock-only config (resume to the end + full checks) while
-  stage 2 screens in parallel. This is the fallback (section 5, fallback).
+  stage 2 starts (at most one screening run beside it, see memory in section 6). This is the fallback (section 5,
+  fallback).
 
 ### Stage 2 — knobs at the chosen P (greedy)
 
@@ -167,12 +171,16 @@ stage 2, re-check P once (±1 ns): the knobs move the path delays.
 
 ### Stage 3 — confirm and adopt
 
-1. Resume the **top 2–3** candidates to the end **in parallel**, not only the winner. All checks: Magic and
+1. Resume the **top 2–3** candidates to the end, at most **2 at a time** (memory, section 6), not only the winner. All checks: Magic and
    KLayout DRC 0, LVS, XOR, overlap, antenna 0, 0 tt violations; GLS already done at step 56; `final/` per the FAQ.
-2. The best one that passes everything is adopted: its config becomes `config/config.json`.
-3. PPA table against the baseline; update `docs/design.md` (decisions with numbers, PPA, slew/cap list) and
+2. The best one that passes everything is adopted: its overrides go into `config/config.json` by hand, with a
+   comment per change.
+3. **One full run from the committed `config/config.json`**, start to end without a resume (about 70 min). Its netlist
+   md5 must equal the candidate's; then GLS on `final/nl`. The submitted `final/` comes from this run, because the
+   FAQ wants every file of `final/` to come from the submitted run. Shape it with `~/trim_final.sh`.
+4. PPA table against the baseline; update `docs/design.md` (decisions with numbers, PPA, slew/cap list) and
    `docs/comparison.md`.
-4. The team agrees; then the agreed `final/` goes onto `main` (not before).
+5. The team agrees; then the agreed `final/` goes onto `main` (not before).
 
 ### Fallback: if every confirmed candidate fails
 
@@ -195,7 +203,8 @@ stage 2, re-check P once (±1 ns): the knobs move the path delays.
 
 ## 6. Running it on this PC (prepared in `~/opt-base-optimized/opt/`)
 
-- Clone `~/opt-base-optimized` (base-optimized at 44724f4, the pushed head; pushing from it is blocked by a hook).
+- Clone `~/opt-base-optimized` (branch `opt` at 1ad61d0: the pushed head 44724f4 plus two unpushed
+  commits that change only `docs/design.md` and `scripts/sim.sh`; pushing from it is blocked by a hook).
   Candidate configs are `config/opt-<name>.json` = the original plus overrides, next to the original so `dir::`
   paths resolve.
 - Scripts (none started yet):
@@ -207,11 +216,17 @@ stage 2, re-check P once (±1 ns): the knobs move the path delays.
   - `collect.py` → `opt/results.csv` and `opt/results.md` (baseline row from the issue #1 run)
   - `prune.sh <name>` → keep the metrics, delete a losing run's folder (≈ 6.6 GB each)
   - `candidates.sh` → the stage-1 and stage-2 configs (stage 2 takes the chosen base config and P)
-- Up to **3 runs in parallel** (24 cores, `-j 8` each, WSL at its default 15 GB): check peak RAM on the first
-  batch and drop to 2 if free RAM goes under 2 GB. Low CPU priority (`nice`), no RAM caps.
+- **Memory** (peaks per step of the issue #1 run; WSL has 15 GB plus 4 GB swap): up to step 56 a run peaks at
+  4 to 5 GB (detailed routing); steps 57–71 peak at 6 GB (step 60) and 5 GB (KLayout DRC, step 65). So:
+  - up to **3 screening runs** at once; read the lowest free RAM that `batch.sh` prints after the first batch and
+    drop to 2 if it went under 2 GB;
+  - at most **2 `finish.sh`** at once, and at most 1 screening run beside one `finish.sh`.
+- **Threads:** LibreLane's `-j` does not limit the router, KLayout or STA. `screen.sh` and `finish.sh` now set
+  `_OPENLANE_MAX_CORES` (8 each, 24 cores in all). Low CPU priority (`nice`), no RAM caps.
 
 **Budget:** stage 1 ≈ 2 batches (1 h) + banking (45 min, in parallel), stage 2 ≈ 5–7 batches (2.5–3.5 h), P
-re-check 1 batch, confirmation ≈ 1 h in parallel → about **6–7 hours** of machine time, mostly unattended.
+re-check 1 batch, confirmation ≈ 1–2 h (2 at a time), final full run ≈ 1.5 h with GLS → about **8–10 hours** of machine time, mostly
+unattended.
 
 ## 7. Risks
 
