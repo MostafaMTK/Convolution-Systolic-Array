@@ -21,24 +21,27 @@
 
     "//": "Clock: start relaxed, tighten once the flow is clean. Time = cycles x (CLOCK_PERIOD - worst setup slack).",
     "CLOCK_PORT": "clk",
-    "CLOCK_PERIOD": 25,
+    "CLOCK_PERIOD": 12.5,
 
     "//": "Floorplan: macros dominate the area (about 0.57 mm2 for the three of them).",
     "FP_SIZING": "absolute",
     "//": "Safe floorplan (run 8). At 1700 x 1300 the cells filled 54% of the free area and routing failed on congestion (runs 2, 6, 7). 2300 x 1700 leaves about 2.3x the free area (cells about 25%), macros in the corners.",
     "DIE_AREA": [0, 0, 2300, 1700],
-    "PL_TARGET_DENSITY_PCT": 35,
+    "PL_TARGET_DENSITY_PCT": 50,
+    "CTS_SINK_CLUSTERING_SIZE": 60,
+    "CTS_SINK_CLUSTERING_MAX_DIAMETER": 150,
 
     "//": "Signoff GDS from KLayout: the Magic GDS has extra top cells (from the SRAM GDS), which KLayout DRC rejects (run 4). XOR of the two GDS was 0.",
     "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
 
     "//": "Timing. Run 5: tt setup slack +8.8 ns, but one tt hold path into u_img.u_bank1/addr0 missed by 0.0004 ns. Repair hold again after global routing, with more margin.",
     "RUN_POST_GRT_RESIZER_TIMING": true,
-    "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+    "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.15,
     "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15,
 
     "//": "Hold is judged at the typical corner only, like setup (handout: Timing is judged at the typical corner only; the SRAM .lib files are typical-corner only, so ss/ff numbers for macro paths are not meaningful).",
     "HOLD_VIOLATION_CORNERS": ["*tt*"],
+    "RSZ_CORNERS": ["nom_tt_025C_1v80", "min_tt_025C_1v80", "max_tt_025C_1v80", "nom_ss_100C_1v60", "min_ss_100C_1v60", "max_ss_100C_1v60"],
 
     "//": "Signals may use met1-met5 (default). Run 7 limited them to met4 and got 63 shorts on met1/met2.",
 

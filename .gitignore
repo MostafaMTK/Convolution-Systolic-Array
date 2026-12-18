@@ -10,3 +10,7 @@ flow_local.log
 /gls.log
 /ppa.md
 /ref_cycles.log
+flow_opt/*
+!flow_opt/configs/
+!flow_opt/REPORT.md
+!flow_opt/experiments.md
