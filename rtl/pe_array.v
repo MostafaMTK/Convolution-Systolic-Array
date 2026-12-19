@@ -19,11 +19,15 @@
 //    ...                         pixels move LEFT                ...
 //   row 7  [PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<-[PE]<- pixel feeder 7
 //
-//   Results move UP the same columns (separate res registers) and leave from
-//   the top edge: one finished tile row every 2 cycles.
+//   Finished sums move UP the same columns through the acc registers and
+//   leave from the top edge: one finished tile row every 2 cycles (pe.v).
+//
+//   Pixels also move UP into the shadow registers (pe.v): row i copies the
+//   window of row i+1; the bottom row copies the bottom feeder's 8 pixels.
 //
 //   Only edge PEs receive data from outside: the top row gets the token, the
-//   right column gets the pixels. Every other link is PE -> neighbour PE.
+//   right column gets the pixels, the bottom row gets the next-row window.
+//   Every other link is PE -> neighbour PE.
 //
 // THE SKEW
 //   The token reaches row i exactly i cycles after row 0, so row i does the
@@ -42,14 +46,18 @@ module pe_array (
     input              top_shift,
     input              top_mac,
     input              top_first,
-    input              top_last,
+    input              top_load,
+    input              top_cap,
+    input              top_drain,
 
     // ---- one pixel per row, entering the right-most PE of that row ----------
     input  [8*8-1:0]   feeder_px,       // row i at [8*i +: 8]
 
-    // ---- finished sums leaving the top edge (one per column) ----------------
-    output [8*24-1:0]  top_res,         // column j at [24*j +: 24]
-    output             top_res_valid    // a tile row is on top_res this cycle
+    // ---- one pixel per column, entering the bottom PE (its "pixel below") --
+    input  [8*8-1:0]   bottom_px,       // column j at [8*j +: 8]
+
+    // ---- sums of the top row (one per column): finished rows leave here -----
+    output [8*24-1:0]  top_res          // column j at [24*j +: 24]
 );
 
     // -------------------------------------------------------------------------
@@ -57,10 +65,9 @@ module pe_array (
     // neighbours just read them.
     // -------------------------------------------------------------------------
     wire [64*8-1:0]  w_q;               // weight register of PE n
-    wire [63:0]      shift_q, mac_q, first_q, last_q;
+    wire [63:0]      shift_q, mac_q, first_q, load_q, cap_q, drain_q;
     wire [64*8-1:0]  x_q;               // pixel register of PE n
-    wire [64*24-1:0] res_q;             // result register of PE n
-    wire [63:0]      res_valid_q;
+    wire [64*24-1:0] acc_q;             // sum register of PE n
 
     genvar i, j;
     generate
@@ -69,10 +76,9 @@ module pe_array (
 
                 // ---- where this PE's inputs come from -----------------------
                 wire [7:0]  w_in;
-                wire        shift_in, mac_in, first_in, last_in;
-                wire [7:0]  x_in;
-                wire [23:0] res_in;
-                wire        res_valid_in;
+                wire        shift_in, mac_in, first_in, load_in, cap_in, drain_in;
+                wire [7:0]  x_in, x_dn;
+                wire [23:0] acc_dn;
 
                 // token: from the top edge for row 0, else from the PE above
                 if (i == 0) begin : token_from_top
@@ -80,13 +86,17 @@ module pe_array (
                     assign shift_in = top_shift;
                     assign mac_in   = top_mac;
                     assign first_in = top_first;
-                    assign last_in  = top_last;
+                    assign load_in  = top_load;
+                    assign cap_in   = top_cap;
+                    assign drain_in = top_drain;
                 end else begin : token_from_above
                     assign w_in     = w_q    [8*(8*(i-1)+j) +: 8];
                     assign shift_in = shift_q[8*(i-1)+j];
                     assign mac_in   = mac_q  [8*(i-1)+j];
                     assign first_in = first_q[8*(i-1)+j];
-                    assign last_in  = last_q [8*(i-1)+j];
+                    assign load_in  = load_q [8*(i-1)+j];
+                    assign cap_in   = cap_q  [8*(i-1)+j];
+                    assign drain_in = drain_q[8*(i-1)+j];
                 end
 
                 // pixel: from the row's feeder for column 7, else from the right PE
@@ -96,45 +106,45 @@ module pe_array (
                     assign x_in = x_q[8*(8*i+j+1) +: 8];
                 end
 
-                // result chain: nothing below row 7, else from the PE below
-                if (i == 7) begin : res_from_nothing
-                    assign res_in       = 24'd0;
-                    assign res_valid_in = 1'b0;
-                end else begin : res_from_below
-                    assign res_in       = res_q[24*(8*(i+1)+j) +: 24];
-                    assign res_valid_in = res_valid_q[8*(i+1)+j];
+                // from below: the bottom feeder / nothing for row 7, else the PE below
+                if (i == 7) begin : below_is_edge
+                    assign x_dn   = bottom_px[8*j +: 8];
+                    assign acc_dn = 24'd0;
+                end else begin : below_is_pe
+                    assign x_dn   = x_q  [8*(8*(i+1)+j) +: 8];
+                    assign acc_dn = acc_q[24*(8*(i+1)+j) +: 24];
                 end
 
                 pe u_pe (
-                    .clk          (clk),
-                    .rst_n        (rst_n),
-                    .w_in         (w_in),
-                    .shift_in     (shift_in),
-                    .mac_in       (mac_in),
-                    .first_in     (first_in),
-                    .last_in      (last_in),
-                    .x_in         (x_in),
-                    .res_in       (res_in),
-                    .res_valid_in (res_valid_in),
-                    .w_q          (w_q    [8*(8*i+j) +: 8]),
-                    .shift_q      (shift_q[8*i+j]),
-                    .mac_q        (mac_q  [8*i+j]),
-                    .first_q      (first_q[8*i+j]),
-                    .last_q       (last_q [8*i+j]),
-                    .x_q          (x_q    [8*(8*i+j) +: 8]),
-                    .res_q        (res_q  [24*(8*i+j) +: 24]),
-                    .res_valid_q  (res_valid_q[8*i+j])
+                    .clk      (clk),
+                    .rst_n    (rst_n),
+                    .w_in     (w_in),
+                    .shift_in (shift_in),
+                    .mac_in   (mac_in),
+                    .first_in (first_in),
+                    .load_in  (load_in),
+                    .cap_in   (cap_in),
+                    .drain_in (drain_in),
+                    .x_in     (x_in),
+                    .x_dn     (x_dn),
+                    .acc_dn   (acc_dn),
+                    .w_q      (w_q    [8*(8*i+j) +: 8]),
+                    .shift_q  (shift_q[8*i+j]),
+                    .mac_q    (mac_q  [8*i+j]),
+                    .first_q  (first_q[8*i+j]),
+                    .load_q   (load_q [8*i+j]),
+                    .cap_q    (cap_q  [8*i+j]),
+                    .drain_q  (drain_q[8*i+j]),
+                    .x_q      (x_q    [8*(8*i+j) +: 8]),
+                    .acc_q    (acc_q  [24*(8*i+j) +: 24])
                 );
             end
         end
 
-        // ---- the top row's result registers are the array's result output ---
+        // ---- the top row's sums are the array's result output -----------------
         for (j = 0; j < 8; j = j + 1) begin : top_out
-            assign top_res[24*j +: 24] = res_q[24*j +: 24];      // PE(0,j)
+            assign top_res[24*j +: 24] = acc_q[24*j +: 24];      // PE(0,j)
         end
     endgenerate
-
-    // all columns run in lock-step, so column 0's valid bit speaks for the row
-    assign top_res_valid = res_valid_q[0];
 
 endmodule

@@ -7,6 +7,7 @@
         "dir::../rtl/pe.v",
         "dir::../rtl/pe_array.v",
         "dir::../rtl/pixel_feeder.v",
+        "dir::../rtl/bottom_feeder.v",
         "dir::../rtl/weight_feeder.v",
         "dir::../rtl/rescale.v",
         "dir::../rtl/output_writer.v",
@@ -18,54 +19,58 @@
         "dir::../rtl/conv_accel.v"
     ],
 
-    "//": "Clock: start relaxed, tighten once the flow is clean. Time = cycles x (CLOCK_PERIOD - worst setup slack).",
+    "//": "Clock: 12 ns gave the lowest time x area x energy (tested 8 to 25 ns). Time = cycles x (CLOCK_PERIOD - worst setup slack).",
     "CLOCK_PORT": "clk",
-    "CLOCK_PERIOD": 25,
+    "CLOCK_PERIOD": 12,
 
-    "//": "Floorplan: macros dominate the area (about 0.94 mm2 for the four of them).",
+    "//": "Floorplan: macros dominate the area (about 0.57 mm2 for the three of them).",
     "FP_SIZING": "absolute",
     "//": "Safe floorplan (run 8). At 1700 x 1300 the cells filled 54% of the free area and routing failed on congestion (runs 2, 6, 7). 2300 x 1700 leaves about 2.3x the free area (cells about 25%), macros in the corners.",
     "DIE_AREA": [0, 0, 2300, 1700],
-    "PL_TARGET_DENSITY_PCT": 35,
+    "//": "Placement density 35 -> 65 %: cells sit closer, so wires, repair buffers and power go down (40.3 mW against 42.7 mW at 35 %). Routing stays clean.",
+    "PL_TARGET_DENSITY_PCT": 65,
 
     "//": "Signoff GDS from KLayout: the Magic GDS has extra top cells (from the SRAM GDS), which KLayout DRC rejects (run 4). XOR of the two GDS was 0.",
     "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
 
-    "//": "Timing. Run 5: tt setup slack +8.8 ns, but one tt hold path into u_img.u_bank1/addr0 missed by 0.0004 ns. Repair hold again after global routing, with more margin.",
+    "//": "Timing is repaired again after global routing. Hold margins 0.15 / 0.1 -> 0: the extra margin added thousands of hold cells, some on the slowest path (SRAM to register). Hold at the typical corner still passes.",
     "RUN_POST_GRT_RESIZER_TIMING": true,
-    "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.1,
-    "PL_RESIZER_HOLD_SLACK_MARGIN": 0.15,
+    "GRT_RESIZER_HOLD_SLACK_MARGIN": 0,
+    "PL_RESIZER_HOLD_SLACK_MARGIN": 0,
+
+    "//": "The repair steps used these delay cells as ordinary buffers, which slowed the critical paths, so they are excluded.",
+    "EXTRA_EXCLUDED_CELLS": ["sky130_fd_sc_hd__clkdlybuf4s*", "sky130_fd_sc_hd__dlymetal6s*"],
+
+    "//": "No extra buffer on the output ports: it sat on the in_ready path, the slowest output at 12 ns (10.28 -> 9.56 ns).",
+    "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": false,
 
     "//": "Hold is judged at the typical corner only, like setup (handout: Timing is judged at the typical corner only; the SRAM .lib files are typical-corner only, so ss/ff numbers for macro paths are not meaningful).",
     "HOLD_VIOLATION_CORNERS": ["*tt*"],
 
     "//": "Signals may use met1-met5 (default). Run 7 limited them to met4 and got 63 shorts on met1/met2.",
 
-    "//": "DRC: Magic and KLayout both run, and both stop the flow on any violation (no waiver). Magic checks each SRAM macro through the PDK abstract view (maglef: pins and obstructions), so our cells and routing, also over and around the macros, are checked in full; only the vendor layout inside the macros is not re-checked.",
-    "MAGIC_DRC_MAGLEFS": ["pdk_dir::libs.ref/sky130_sram_macros/maglef/sky130_sram_1kbyte_1rw1r_32x256_8.mag", "pdk_dir::libs.ref/sky130_sram_macros/maglef/sky130_sram_2kbyte_1rw1r_32x512_8.mag"],
+    "//": "DRC: Magic and KLayout both run, and both stop the flow on any violation (no waiver). Magic checks each SRAM macro through the PDK abstract view (maglef: pins and obstructions), so our cells and routing, also over and around the macros, are checked in full; only the vendor layout inside the macros is not re-checked. Checked on the full macro GDS, Magic reported 8.3 M violations, all inside the vendor macros and none outside.",
+    "MAGIC_DRC_MAGLEFS": ["pdk_dir::libs.ref/sky130_sram_macros/maglef/sky130_sram_1kbyte_1rw1r_32x256_8.mag"],
     "ERROR_ON_MAGIC_DRC": true,
     "ERROR_ON_KLAYOUT_DRC": true,
 
-    "//": "The four SRAM macros. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
+    "//": "Antenna repair margin 10 -> 20 % and 10 detailed-route repair passes (default 3): run 48106498827 left one net (net7841, met2) at 1.05x the limit after detailed routing.",
+    "GRT_ANTENNA_REPAIR_MARGIN": 20,
+    "DRT_ANTENNA_REPAIR_MARGIN": 20,
+    "DRT_ANTENNA_REPAIR_ITERS": 10,
+
+    "//": "Placement as the base: macros in the corners (run 48020461497 with the image macros side by side in the die centre did not finish detailed routing in 6 h).",
+    "//": "The three SRAM macros (3 x 1 KB = 3 KB): image ring + kernel u_img.u_bank0/1, output buffer u_out_ram.u_bank0. lib points to the FIXED copies in config/lib (max_transition 0.04 -> 0.5 on addr0, addr1, wmask0).",
     "MACROS": {
-        "sky130_sram_2kbyte_1rw1r_32x512_8": {
-            "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_2kbyte_1rw1r_32x512_8.gds"],
-            "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_2kbyte_1rw1r_32x512_8.lef"],
-            "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_2kbyte_1rw1r_32x512_8.v"],
-            "lib": {"*": ["dir::lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib"]},
-            "instances": {
-                "u_img.u_bank0": {"location": [60, 1220],   "orientation": "N"},
-                "u_img.u_bank1": {"location": [1557, 1220], "orientation": "FN"}
-            }
-        },
         "sky130_sram_1kbyte_1rw1r_32x256_8": {
             "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"],
             "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"],
             "vh":  ["pdk_dir::libs.ref/sky130_sram_macros/verilog/sky130_sram_1kbyte_1rw1r_32x256_8.v"],
             "lib": {"*": ["dir::lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"]},
             "instances": {
-                "u_out_ram.u_bank0": {"location": [60, 60],   "orientation": "N"},
-                "u_out_ram.u_bank1": {"location": [1760, 60], "orientation": "FN"}
+                "u_img.u_bank0":     {"location": [60, 1220],   "orientation": "N"},
+                "u_img.u_bank1":     {"location": [1760, 1220], "orientation": "FN"},
+                "u_out_ram.u_bank0": {"location": [60, 60],     "orientation": "N"}
             }
         }
     },
@@ -74,7 +79,6 @@
     "PDN_MACRO_CONNECTIONS": [
         "u_img.u_bank0 VPWR VGND vccd1 vssd1",
         "u_img.u_bank1 VPWR VGND vccd1 vssd1",
-        "u_out_ram.u_bank0 VPWR VGND vccd1 vssd1",
-        "u_out_ram.u_bank1 VPWR VGND vccd1 vssd1"
+        "u_out_ram.u_bank0 VPWR VGND vccd1 vssd1"
     ]
 }
