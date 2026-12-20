@@ -84,8 +84,9 @@ breaks RTL simulation), operand isolation (about 0.1 % of power). The first desi
 
 ## 2. Flip-flops per block
 
-3,943 flip-flops: 3,729 `dfxtp`, 213 `dfrtp` (reset to 0), 1 `dfstp` (set to 1). The design is flattened, so each
-flip-flop is counted by the name of the register it drives in `final/nl/conv_accel.nl.v`.
+3,943 flip-flops in the synthesis report (Yosys `stat.rpt`): 3,729 `dfxtp`, 213 `dfrtp` (reset to 0), 1 `dfstp` (set
+to 1). Synthesis flattens the design, so the split per block comes from the name of the register each flip-flop drives
+in `final/nl/conv_accel.nl.v`, which has the same 3,943.
 
 | Block | Flip-flops | What it stores |
 |---|---|---|
@@ -121,9 +122,10 @@ checks the full GDS. Result in `final/metrics.json`: Magic DRC 0, KLayout DRC 0,
 ## 5. The .lib side effect (extrapolated slews)
 
 The shipped SRAM `.lib` files give `addr0`, `addr1` and `wmask0` a `max_transition` of 0.04 ns, which no
-sky130 cell can drive (RSZ-0090). As the handout requires, `config/lib/` holds a copy of the one `.lib`
-used (`sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib`) with those three values set to 0.5 ns (the library default, as in OpenRAM PR #306), and the config
-points to it. **Side effect:** the macros' timing tables stop at 0.04 ns, so for the real, slower edges on
+sky130 cell can drive (RSZ-0090). As the handout requires, `config/lib/` holds copies of the two `.lib`
+files used, `sky130_sram_1kbyte_1rw1r_32x256_8` (both versions) and `sky130_sram_2kbyte_1rw1r_32x512_8` (overlapped
+version only), with those three values set to 0.5 ns (the library default, as in OpenRAM PR #306), and the configs
+point to them. **Side effect:** the macros' timing tables stop at 0.04 ns, so for the real, slower edges on
 those pins the tools extrapolate beyond the table; the SRAM setup and delay numbers on those pins are
 therefore estimates.
 
@@ -133,16 +135,16 @@ Not part of a clean flow, but listed here as the FAQ asks. At the graded corner 
 
 | Check | Violations at tt | Limit | Where |
 |---|---|---|---|
-| Max slew | 3,596 | 0.75 ns (SRAM pins 0.5 ns) | 2,881 logic-cell inputs (worst 1.37 ns), 624 repair-buffer inputs (worst 1.46 ns), 61 antenna diodes on those nets, 26 SRAM pins (worst 0.84 ns), 3 clock-tree pins |
-| Max capacitance | 108 | 0.2 pF (SRAM outputs 0.028 pF) | 66 SRAM output pins (worst 0.071 pF), 29 repair buffers, 9 logic cells, 4 clock-tree buffers (worst 0.40 pF) |
+| Max slew | 3,281 | 0.75 ns (SRAM address and mask pins 0.5 ns) | 2,608 logic-cell inputs (worst 1.52 ns), 566 repair-buffer inputs (worst 1.52 ns), 58 antenna diodes on those nets, 46 SRAM pins (worst 1.67 ns), 3 clock pins |
+| Max capacitance | 102 | 0.2 pF (SRAM outputs 0.028 pF) | 60 SRAM output pins (worst 0.053 pF), 20 logic cells (worst 0.44 pF), 19 repair buffers, 3 clock-tree buffers (worst 0.39 pF) |
 
-All corners together: 17,458 slew and 225 capacitance warnings, most of them at the slow corner.
+All corners together: 16,599 slew and 222 capacitance warnings, most of them at the slow corner.
 Timing-driven placement cut the tt slew warnings from 4,709 to 67 in a test at 14.5 ns, but its extra repair
 buffers made the area 4 % larger, so it was not used.
 
 **Corners.** Timing is judged at the typical corner only, because the SRAM `.lib` files exist only for it. Setup
-and hold pass there (worst setup slack +2.00 ns, worst hold slack +0.137 ns). In the corners that are not judged,
-some hold paths miss: up to 7 paths by at most 0.022 ns at the fast corner, and up to 178 paths by at most 1.17 ns at the slow
+and hold pass there (worst setup slack +2.07 ns, worst hold slack +0.144 ns). In the corners that are not judged,
+some hold paths miss: up to 10 paths by at most 0.021 ns at the fast corner, and up to 118 paths by at most 0.98 ns at the slow
 corner. They come with the zero hold margin and the tight clock. A chip meant for manufacturing would need them fixed,
 with SRAM models for every corner.
 
@@ -152,7 +154,7 @@ From `final/metrics.json` and gate-level simulation of `final/nl/conv_accel.nl.v
 
 | Ref cycles (K=3 / K=16 / total) | tt setup WS | Effective period | **Time** | Stdcell area | Macro area | **Area** | Power | **Energy** |
 |---|---|---|---|---|---|---|---|---|
-| 2063 / 13699 / 15762 | +2.00 ns | 10.00 ns | **0.158 ms** | 0.641 mm² | 0.572 mm² | **1.213 mm²** | 40.25 mW | **6.35 µJ** |
+| 2063 / 13699 / 15762 | +2.07 ns | 9.93 ns | **0.157 ms** | 0.646 mm² | 0.572 mm² | **1.218 mm²** | 39.83 mW | **6.24 µJ** |
 
 Signoff: Magic DRC 0, KLayout DRC 0, LVS 0, XOR 0, antenna 0 and routing DRC 0 errors, with no setup or hold violation at the typical
 corner. The gate-level simulation of this netlist passes all 15 tests (6 public, 8 team, 1 reference). In RTL simulation both
@@ -170,15 +172,15 @@ The settings were chosen by running the flow with one or a few changes at a time
 | 14.5 ns clock | 0.181 | 1.275 | 35.46 | 6.43 | −20.1 % |
 | + delay cells excluded, hold margin 0 | 0.177 | 1.216 | 35.37 | 6.25 | −27.8 % |
 | 12 ns, + no output-port buffers | 0.157 | 1.217 | 42.75 | 6.69 | −31.5 % |
-| **+ placement density 65 % (submitted)** | **0.158** | **1.213** | **40.25** | **6.35** | **−34.8 %** |
+| **+ placement density 75 % (submitted)** | **0.157** | **1.218** | **39.83** | **6.24** | **−36.1 %** |
 
 - **Clock 12 ns.** At 45 % density, 12 ns gave −29.4 %, 11 ns −28.9 % and 13 ns −28.9 % (13 ns with output-port
   buffers). At 11 ns three kinds of paths stay near 9.8 ns, so a faster clock mostly adds power.
 - **Delay cells excluded** (`EXTRA_EXCLUDED_CELLS`). The repair steps used slow delay cells as ordinary buffers.
 - **Hold margin 0.** The extra margin added thousands of hold cells, some on the slowest path (SRAM to register).
 - **No output-port buffers.** They sat on the `in_ready` path, which went from 10.28 to 9.56 ns without them.
-- **Density 65 %.** Shorter wires, fewer repair buffers, less power. 55 % gave the same T·A·E, 45 % gave −29.4 %:
-  layouts differ by several percent from run to run.
+- **Density 75 %.** Shorter wires, fewer repair buffers, less power. 55 % and 65 % both gave −34.8 %, 45 % gave −29.4 % and
+  85 % gave −30.1 %: layouts differ by several percent from run to run.
 - **Tried and dropped:** other synthesis strategies (area grows or the SRAM path gets slower), smaller clock
   buffers, tighter clock clustering (+23 % clock power), timing-driven placement (+4 % area).
 
@@ -194,11 +196,11 @@ order and every job has its own one-cycle `done`.
 
 | | First design (`base` branch) | **Overlapped** (`final_overlapped/`) | Submitted base (`final/`) |
 |---|---|---|---|
-| Area (mm²) | 1.643 | **1.656** | 1.213 |
-| Power (mW) | 26.58 (25 ns clock) | **27.44** (25 ns clock) | 40.25 (12 ns clock) |
+| Area (mm²) | 1.643 | **1.656** | 1.218 |
+| Power (mW) | 26.58 (25 ns clock) | **27.44** (25 ns clock) | 39.83 (12 ns clock) |
 | Batch total cycles, `tests/ref` | 23,500 | **22,347** | 15,763 |
 | Batch total cycles, `t05_stalls` | 10,404 | **7,714** | 6,877 |
-| Effective period (ns) | 16.73 | **16.07** | 10.00 |
+| Effective period (ns) | 16.73 | **16.07** | 9.93 |
 | SRAM | 6 KB | 6 KB | 3 KB |
 | Flip-flops | 4,725 | 4,915 | 3,943 |
 

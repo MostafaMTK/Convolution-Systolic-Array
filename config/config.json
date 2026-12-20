@@ -27,8 +27,8 @@
     "FP_SIZING": "absolute",
     "//": "Safe floorplan (run 8). At 1700 x 1300 the cells filled 54% of the free area and routing failed on congestion (runs 2, 6, 7). 2300 x 1700 leaves about 2.3x the free area (cells about 25%), macros in the corners.",
     "DIE_AREA": [0, 0, 2300, 1700],
-    "//": "Placement density 35 -> 65 %: cells sit closer, so wires, repair buffers and power go down (40.3 mW against 42.7 mW at 35 %). Routing stays clean.",
-    "PL_TARGET_DENSITY_PCT": 65,
+    "//": "Placement density 35 -> 75 %: cells sit closer, so wires, repair buffers and power go down (39.8 mW against 42.7 mW at 35 %). Routing stays clean.",
+    "PL_TARGET_DENSITY_PCT": 75,
 
     "//": "Signoff GDS from KLayout: the Magic GDS has extra top cells (from the SRAM GDS), which KLayout DRC rejects (run 4). XOR of the two GDS was 0.",
     "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
