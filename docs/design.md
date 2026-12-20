@@ -143,10 +143,17 @@ Timing-driven placement cut the tt slew warnings from 4,709 to 67 in a test at 1
 buffers made the area 4 % larger, so it was not used.
 
 **Corners.** Timing is judged at the typical corner only, because the SRAM `.lib` files exist only for it. Setup
-and hold pass there (worst setup slack +1.86 ns, worst hold slack +0.144 ns). In the corners that are not judged,
-some hold paths miss: up to 12 paths by at most 0.022 ns at the fast corner, and up to 126 paths by at most 1.03 ns at the slow
-corner. They come with the zero hold margin and the tight clock. A chip meant for manufacturing would need them fixed,
-with SRAM models for every corner.
+and hold pass there (worst setup slack +1.86 ns, worst hold slack +0.144 ns). The corners that are not judged have misses:
+
+| Corner (worst of min, nom and max wires) | Setup: worst slack, paths that miss | Hold: worst slack, paths that miss |
+|---|---|---|
+| Typical, 25 °C, 1.80 V (**judged**) | +1.77 ns, **0** | +0.144 ns, **0** |
+| Fast, -40 °C, 1.95 V | +2.88 ns, 0 | -0.022 ns, up to 12 |
+| Slow, 100 °C, 1.60 V | -6.15 ns, up to 1,894 | -1.03 ns, up to 126 |
+
+The setup misses come from the 11.5 ns clock, which was chosen for the typical corner: at the slow corner the cells are much
+slower, and the design would need a clock of about 17.7 ns. The hold misses come with the zero hold margin, and a slower
+clock does not fix them. A chip meant for manufacturing would need both fixed, with SRAM models for every corner.
 
 ## 7. PPA of the submitted run
 
@@ -215,6 +222,9 @@ Signoff of `final_overlapped/`: Magic and KLayout DRC 0, LVS 0, XOR 0, antenna 0
 +8.93 ns and hold slack +0.208 ns. Remaining warnings at tt: 945 slew, 121 capacitance. Flip-flops: `pe_array`
 3,489, `rescale` 528, `pixel_feeder` 383, `controller` 196, `input_side` 94, `output_side` 90, `output_writer` 56,
 `weight_feeder` 44, renamed by the resizer 35.
+
+In the corners that are not judged, setup misses at the slow corner (worst -2.34 ns, up to 275 paths) and one hold path misses
+by 0.004 ns at the fast corner.
 
 This netlist passes the same 15 tests in gate-level simulation.
 
