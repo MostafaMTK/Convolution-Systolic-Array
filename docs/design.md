@@ -205,26 +205,32 @@ order and every job has its own one-cycle `done`.
 
 | | First design (`base` branch) | **Overlapped** (`final_overlapped/`) | Submitted base (`final/`) |
 |---|---|---|---|
-| Area (mm²) | 1.643 | **1.656** | 1.221 |
-| Power (mW) | 26.58 (25 ns clock) | **27.44** (25 ns clock) | 41.58 (11.5 ns clock) |
+| Area (mm²) | 1.643 | **1.655** | 1.221 |
+| Power (mW) | 26.58 (25 ns clock) | **26.58** (25 ns clock) | 41.58 (11.5 ns clock) |
 | Batch total cycles, `tests/ref` | 23,500 | **22,347** | 15,763 |
 | Batch total cycles, `t05_stalls` | 10,404 | **7,714** | 6,877 |
-| Effective period (ns) | 16.73 | **16.07** | 9.64 |
+| Effective period (ns) | 16.73 | **17.37** | 9.64 |
 | SRAM | 6 KB | 6 KB | 3 KB |
-| Flip-flops | 4,725 | 4,915 | 3,943 |
+| Flip-flops | 4,725 | 4,923 | 3,943 |
 
 - **Against the design it extends**, overlapping saves 4.9 % of the batch cycles on `tests/ref` and 26 % on
-  `t05_stalls`, for 0.8 % more area and 3.3 % more power.
+  `t05_stalls`, for 0.7 % more area and the same power at the 25 ns clock. Its effective period is 3.8 % longer, so on
+  `tests/ref` the time saved is about 1 %.
 - **Against the submitted base it is slower.** The submitted base loads the image while the array computes and needs
   fewer cycles per kernel row, which saves more than overlapping does on the first design.
 
+**Reads past the image.** For N of 58 and more, the last tiles reach past row or column 63. Those pixels only feed PEs
+whose results are discarded, but their addresses would wrap to rows 0 to 6, which the next job may be writing in the same
+cycle. `rtl/overlapped/pixel_feeder.v` therefore does not start reads at row or column 64 and up, so the two SRAM ports
+never read and write the same image word at once.
+
 Signoff of `final_overlapped/`: Magic and KLayout DRC 0, LVS 0, XOR 0, antenna 0, route DRC 0; tt setup slack
-+8.93 ns and hold slack +0.208 ns. Remaining warnings at tt: 945 slew, 121 capacitance. Flip-flops: `pe_array`
-3,489, `rescale` 528, `pixel_feeder` 383, `controller` 196, `input_side` 94, `output_side` 90, `output_writer` 56,
++7.63 ns and hold slack +0.259 ns. Remaining warnings at tt: 870 slew, 106 capacitance. Flip-flops: `pe_array`
+3,489, `rescale` 528, `pixel_feeder` 391, `controller` 196, `input_side` 94, `output_side` 90, `output_writer` 56,
 `weight_feeder` 44, renamed by the resizer 35.
 
-In the corners that are not judged, setup misses at the slow corner (worst -2.34 ns, up to 275 paths) and one hold path misses
-by 0.004 ns at the fast corner.
+In the corners that are not judged, setup misses at the slow corner (worst -5.58 ns, up to 287 paths) and one hold path misses
+by 0.241 ns there. The fast corner has no misses.
 
 This netlist passes the same 15 tests in gate-level simulation.
 

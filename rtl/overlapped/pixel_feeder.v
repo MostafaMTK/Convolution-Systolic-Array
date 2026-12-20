@@ -70,9 +70,12 @@ module pixel_feeder #(
 
     // Image rows are stored word-aligned, 16 words (64 pixels) per row,
     // even rows in bank 0 and odd rows in bank 1.
-    // (Rows/columns past the image only feed PEs whose results are discarded,
-    //  so the address may simply wrap.)
-    assign rd_en   = cmd_shift && (lane == 2'd0);   // a new word is needed
+    // Rows/columns past the image only feed PEs whose results are discarded.
+    // Row or column 64 and up would wrap to rows 0..6, which the next job may be
+    // writing at that moment, so those reads are not started (word_q keeps its old
+    // word, and every new stream starts with a real read).
+    assign rd_en   = cmd_shift && (lane == 2'd0) && // a new word is needed
+                     !image_row[6] && !cmd_col[6];  // and it is inside the 64 x 64 store
     assign rd_bank = image_row[0];
     assign rd_addr = {image_row[6:1], 4'b0000} + cmd_col[6:2];
 
