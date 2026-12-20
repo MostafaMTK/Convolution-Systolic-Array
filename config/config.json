@@ -19,9 +19,9 @@
         "dir::../rtl/conv_accel.v"
     ],
 
-    "//": "Clock: 12 ns gave the lowest time x area x energy (tested 8 to 25 ns). Time = cycles x (CLOCK_PERIOD - worst setup slack).",
+    "//": "Clock: 11.5 ns gave the lowest time x area x energy (tested 8 to 25 ns). Time = cycles x (CLOCK_PERIOD - worst setup slack).",
     "CLOCK_PORT": "clk",
-    "CLOCK_PERIOD": 12,
+    "CLOCK_PERIOD": 11.5,
 
     "//": "Floorplan: macros dominate the area (about 0.57 mm2 for the three of them).",
     "FP_SIZING": "absolute",
