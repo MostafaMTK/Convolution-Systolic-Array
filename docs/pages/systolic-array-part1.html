@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Part 1: the 8×8 systolic array, configurable</title>
+<style>
+:root{--bg:#eef1f5;--fg:#14213d;--mut:#5b6679;--card:#fff;--bd:#c9d1de;--mac:#0f766e;--macbg:#c8f0e6;--sh:#b45309;--shbg:#fde9c4;--res:#6d28d9;--sel:#1d4ed8;--ok:#15803d;--err:#dc2626;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1624;--fg:#e6ebf5;--mut:#9aa6bd;--card:#18223a;--bd:#2d3a58;--mac:#5eead4;--macbg:#0f3d3a;--sh:#fbbf24;--shbg:#4a3511;--res:#c4b5fd;--sel:#60a5fa;--ok:#4ade80;--err:#f87171;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1624;--fg:#e6ebf5;--mut:#9aa6bd;--card:#18223a;--bd:#2d3a58;--mac:#5eead4;--macbg:#0f3d3a;--sh:#fbbf24;--shbg:#4a3511;--res:#c4b5fd;--sel:#60a5fa;--ok:#4ade80;--err:#f87171;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1240px;margin:0 auto;padding:18px 14px 40px}
+h1{font:600 26px/1.2 Charter,"Iowan Old Style",Georgia,serif;margin:0 0 4px}
+h2{font:600 16px/1.3 Charter,Georgia,serif;margin:0 0 4px}
+h3{font-size:13px;font-weight:600;color:var(--mut);margin:0 0 6px}
+p{margin:0 0 8px;max-width:75ch}.sub{color:var(--mut)}
+button,input,select{font:inherit;background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:4px 8px}
+button{cursor:pointer;padding:5px 11px}button:hover{border-color:var(--sel)}
+:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+button.pri{background:var(--sel);color:#fff;border-color:var(--sel)}
+.cfg{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;margin:10px 0}
+.cfg label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px}
+.cfg input[type=number]{width:74px}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--bd)}
+#scrub{flex:1;min-width:160px}
+.cap{margin:12px 0;padding:10px 14px;background:var(--card);border-left:4px solid var(--sel);min-height:72px}
+.cap b{color:var(--sel)}
+.row{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px}
+canvas{display:block;max-width:100%}.sc{max-width:min(540px,100%);max-height:560px;overflow:auto}.sc canvas{max-width:none}#ex{font-size:13px;line-height:1.7;max-height:160px;overflow:auto;word-break:break-word;margin:0 0 10px;max-width:none}
+.g{display:grid;gap:2px}
+.k{display:flex;align-items:center;justify-content:center;border-radius:3px;background:var(--bg)}
+.k.on{background:var(--mac);color:var(--bg);font-weight:700}
+.pe{height:46px;width:54px;border-radius:5px;background:var(--bg);border:1.5px solid var(--bd);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;line-height:1.15;padding:0;overflow:hidden}
+.pe b{font-size:13px}.pe small{font-size:10px;color:var(--mut)}.pe.y b{font-size:10.5px}
+.pe.m{background:var(--macbg);border-color:var(--mac)}.pe.s{background:var(--shbg);border-color:var(--sh)}
+.pe.f{box-shadow:inset 0 0 0 3px var(--res)}.pe.sel{outline:3px solid var(--sel);outline-offset:1px}.pe.x{opacity:.4}
+.arr{display:grid;grid-template-columns:repeat(8,54px) repeat(8,40px);gap:3px;align-items:center}.wq{display:grid;grid-template-columns:repeat(8,54px);gap:3px;margin-bottom:4px}.chip.fr{border-width:2px}
+.chip{font-size:11px;text-align:center;color:var(--mut);border-radius:4px;border:1px dashed var(--bd);padding:3px 0}
+.chip.on{color:var(--fg);border-style:solid;border-color:var(--sh);background:var(--shbg)}
+.top{display:flex;gap:10px;align-items:center;margin-bottom:8px;font-size:13px;color:var(--mut)}.top .chip{min-width:70px}
+.leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin-top:8px}
+.leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px;border:1.5px solid var(--bd)}
+#log{font-size:13px;margin:0;padding-left:20px}
+.st{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:2px 16px;font-size:13px}.st span{color:var(--mut)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:18px}
+.ok{color:var(--ok);font-weight:600}.er{color:var(--err);font-weight:600}
+</style></head><body><div class="wrap">
+<h1>Part 1: the 8×8 array on any job</h1>
+<p class="sub">Cycle-accurate model of <code>pe.v</code>, <code>pe_array.v</code> and the controller’s tile and command order. It covers the compute phase only: input loading, output-buffer stalls and the rescaler are not modelled, and sums are shown raw.</p>
+
+<div class="cfg">
+<label>Image N (16–64)<input id="N" type="number" min="16" max="64" value="16"></label>
+<label>Kernel K (2–16)<input id="K" type="number" min="2" max="16" value="3"></label>
+<label>Data<select id="mode"><option value="num">Random numbers</option><option value="sym">Symbols (a r,c · w u,v)</option></select></label>
+<label>Value range<select id="rng"><option value="3">0–3</option><option value="9">0–9</option><option value="255">0–255</option></select></label>
+<label>Seed<input id="seed" type="number" value="7"></label>
+<button id="roll">Re-roll</button><label style="flex-direction:row;align-items:center;gap:6px"><input id="lbl" type="checkbox" checked>Labels in boxes (large grids, scrollable)</label>
+</div>
+<div class="card st" id="st"></div>
+
+<div class="bar">
+<button id="play" class="pri">Play</button><button id="prv">Previous step</button><button id="stp">Next step</button><button id="rst">Reset</button>
+<button id="nt">Next tile</button><button id="nb">Next band</button><button id="en">End</button>
+<label>Speed <select id="spd"><option value="1">1 cycle/s</option><option value="5">5</option><option value="20" selected>20</option><option value="60">60</option><option value="200">200</option><option value="1000">1000</option><option value="4000">4000</option></select></label>
+<label style="flex:1;display:flex;gap:6px;align-items:center"><input id="scrub" type="range" min="0" max="60" value="0"><span id="cy"></span></label>
+</div>
+<div class="cap" id="cap"></div>
+
+<div class="row">
+<div class="card"><h3>Image N×N <span id="hv" style="font-weight:400"></span></h3><div class="sc" id="imsc"><canvas id="im"></canvas></div>
+<div class="leg"><span><i style="background:var(--shbg)"></i>held in a PE</span><span><i style="background:var(--sel)"></i>selected PE’s pixel</span><span><i style="border:1px dashed var(--sel)"></i>its window</span><span><i style="border:2px solid var(--res)"></i>current tile’s input block (8+K−1)²</span></div></div>
+<div class="card"><h3>Kernel K×K</h3><div id="ke" class="g"></div></div>
+<div class="card" style="overflow-x:auto"><h3>PE array (pixel x on top, running sum below)</h3>
+<div class="top"><span>token (weight) enters row 0:</span><span class="chip" id="tk">·</span></div>
+<div id="wq" class="wq"></div><div id="arr" class="arr"></div>
+<div class="leg"><span><i style="background:var(--macbg);border-color:var(--mac)"></i>MAC</span><span><i style="background:var(--shbg);border-color:var(--sh)"></i>shift only</span><span><i style="box-shadow:inset 0 0 0 3px var(--res)"></i>sum moving up</span><span>faded = outside the output image (wasted PE)</span></div>
+<p style="margin:6px 0 0;font-size:12px;color:var(--mut)">Above: the weight queue, identical for all 8 columns (one token reaches every column together, then moves down). Right: each row’s pixel queue; the chip next to the array enters at the next edge, the ones behind it at later edges. Fill and pad slots carry no weight. Click a PE to follow it.</p><h3 style="margin-top:12px">Selected PE accumulation</h3><p id="ex"></p></div>
+<div class="card"><h3>Output Wout×Wout</h3><div class="sc" id="ousc"><canvas id="ou"></canvas></div><p id="chk" style="margin:8px 0 0;font-size:13px"></p>
+<div class="leg"><span><i style="border:2px solid var(--res)"></i>current tile</span><span><i style="background:var(--ok)"></i>correct</span><span><i style="background:var(--err)"></i>wrong</span></div></div>
+</div>
+
+<div class="card" style="margin-top:16px"><h3 id="sp"></h3><h3>MAC log</h3><ol id="log"></ol></div>
+
+<div class="cards">
+<div class="card"><h2>Tiling</h2><p>There are Wout = N−K+1 outputs per side. The array handles one 8×8 tile at a time: tiles go left to right inside a band of 8 output rows, then the next band. A tile needs an (8+K−1)² input block, so neighbours overlap by K−1 pixels.</p></div>
+<div class="card"><h2>Cost per tile</h2><p>Each kernel row streams K+7 commands (7 fill, K MAC), padded to P, a multiple of 4. A tile takes K×P cycles whatever the data. Only K² of those do useful work in each PE.</p></div>
+<div class="card"><h2>Edge tiles</h2><p>When Wout is not a multiple of 8, the last tile column and band are partly empty. Those PEs still run (faded) and their results are discarded. For N=16, K=3, Wout=14 uses 4 tiles for 196 outputs.</p></div>
+<div class="card"><h2>Skew and drain</h2><p>Row i is i cycles behind row 0, giving the diagonal wave. A finished sum hops up one row per cycle, so tile row i reaches the top at T0+2i.</p></div>
+<div class="card"><h2>Correctness check</h2><p>Every MAC is checked: the PE must hold pixel (R+u, C+v) for its output (R,C). Numbers mode also compares each output with a direct convolution. Symbols mode checks each output has exactly K² terms.</p></div>
+</div></div>
+<script>
+const $=s=>document.querySelector(s),gv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let N,K,P,Wout,TB,NT,KP,TC,sym,pv,wv,gold,sel=[3,4],timer=null,total=0,cur,nxt,cyc,arr,outv,bad,log,acc0=0,ics=4,ocs=4,terms=[],tdone=false,lastTile=-2;
+const NOP={sh:0,mac:0,fi:0,la:0,u:-1,v:-1,r0:-9,c0:-9,idx:-1,tile:-1};
+const rnd=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+function cmdAt(t){if(t<0||t>=TC)return NOP;const tile=(t/KP)|0,rem=t%KP,u=(rem/P)|0,idx=rem%P,sh=idx<K+7,mac=idx>=7&&sh;
+ return{sh,mac,fi:mac&&u==0&&idx==7,la:mac&&u==K-1&&idx==K+6,u,idx,v:idx-7,r0:8*((tile/TB)|0),c0:8*(tile%TB),tile}}
+const S=()=>({xr:new Int16Array(64).fill(-1),xc:new Int16Array(64).fill(-1),xv:new Float64Array(64),acc:new Float64Array(64),res:new Float64Array(64),rv:new Uint8Array(64),tok:new Array(64).fill(NOP)});
+function reset(){cur=S();nxt=S();cyc=0;arr=0;bad=0;log=[];terms=[];tdone=false;outv=new Float64Array(Wout*Wout).fill(NaN)}
+const lab=(r,c)=>sym?`a${r},${c}`:pv[r*N+c];
+function step(){
+ const o=cur,n=nxt,c0=cmdAt(cyc),fd=[];for(let i=0;i<8;i++)fd[i]=cmdAt(cyc-i);
+ const sk=sel[0]*8+sel[1];
+ for(let i=0;i<8;i++)for(let j=0;j<8;j++){
+  const k=i*8+j,t=i?o.tok[k-8]:c0,p=o.tok[k];
+  let r=o.xr[k],c=o.xc[k],v=o.xv[k];
+  if(t.sh){
+   if(j==7){const f=fd[i];r=f.r0+f.u+i;c=f.c0+f.idx;v=(r<N&&c<N)?pv[r*N+c]:0}
+   else{r=o.xr[k+1];c=o.xc[k+1];v=o.xv[k+1]}}
+  n.tok[k]=t;n.xr[k]=r;n.xc[k]=c;n.xv[k]=v;
+  let a=o.acc[k];
+  if(p.mac){
+   const w=wv[p.u*K+p.v];a=(p.fi?0:a)+o.xv[k]*w;
+   const R=p.r0+i,C=p.c0+j;
+   if(R<Wout&&C<Wout&&(o.xr[k]!=R+p.u||o.xc[k]!=C+p.v))bad++;
+   if(k==sk){if(p.fi)terms=[];tdone=!!p.la;terms.push({r:o.xr[k],c:o.xc[k],u:p.u,v:p.v,px:o.xv[k],w:w,R:R,C:C,a:a});log.push(sym?`a${o.xr[k]},${o.xc[k]} · w${p.u},${p.v}${p.fi?'  (first: start from 0)':''}${p.la?'  (last: copy to res)':''}`:`x(${o.xr[k]},${o.xc[k]}) = ${o.xv[k]} × W[${p.u}][${p.v}] = ${w} → acc = ${a}${p.fi?'  (first)':''}${p.la?'  (last: copy to res)':''}`);if(log.length>40)log.shift()}}
+  n.acc[k]=a;
+  const fin=p.mac&&p.la;
+  n.res[k]=fin?a:(i<7?o.res[k+8]:0);n.rv[k]=fin?1:(i<7?o.rv[k+8]:0);
+ }
+ cur=n;nxt=o;cyc++;
+ if(cur.rv[0]){const q=arr++,tl=(q/8)|0,R=8*((tl/TB)|0)+q%8,C0=8*(tl%TB);
+  for(let j=0;j<8;j++)if(R<Wout&&C0+j<Wout)outv[R*Wout+C0+j]=cur.res[j]}
+}
+function goto(n){if(n<cyc)reset();while(cyc<n&&cyc<total)step();render()}
+function build(){
+ N=Math.max(16,Math.min(64,+$('#N').value||16));K=Math.max(2,Math.min(16,+$('#K').value||3));$('#N').value=N;$('#K').value=K;
+ sym=$('#mode').value=='sym';$('#rng').disabled=sym;
+ Wout=N-K+1;TB=Math.ceil(Wout/8);NT=TB*TB;P=(K+7+3)&~3;KP=K*P;TC=NT*KP;
+ const R=rnd(+$('#seed').value||1),mx=+$('#rng').value+1;
+ pv=new Float64Array(N*N);wv=new Float64Array(K*K);
+ for(let i=0;i<N*N;i++)pv[i]=sym?1:Math.floor(R()*mx);
+ for(let i=0;i<K*K;i++)wv[i]=sym?1:Math.floor(R()*mx);
+ gold=new Float64Array(Wout*Wout);
+ for(let r=0;r<Wout;r++)for(let c=0;c<Wout;c++){let s=0;for(let u=0;u<K;u++)for(let v=0;v<K;v++)s+=pv[(r+u)*N+c+v]*wv[u*K+v];gold[r*Wout+c]=sym?K*K:s}
+ const kc=K<=5?40:K<=8?34:20,ke=$('#ke');ke.style.gridTemplateColumns=`repeat(${K},${kc}px)`;ke.innerHTML='';
+ for(let u=0;u<K;u++)for(let v=0;v<K;v++){const d=document.createElement('div');d.className='k';d.style.cssText=`width:${kc}px;height:${kc}px;font-size:${kc>30?12:10}px`;d.title=`W[${u}][${v}]`;d.textContent=kc>=34||!sym?(sym?`w${u},${v}`:wv[u*K+v]):'';ke.append(d)}
+ reset();while(arr<NT*8)step();total=cyc;reset();
+ $('#scrub').max=total;if(timer)play();
+ const useful=Wout*Wout*K*K;
+ $('#st').innerHTML=`<div><span>Outputs</span> ${Wout}×${Wout} = ${Wout*Wout}</div><div><span>Tiles</span> ${TB} bands × ${TB} = ${NT}</div><div><span>P (K+7 → ×4)</span> ${P}</div><div><span>Cycles per tile (K×P)</span> ${KP}</div><div><span>Total compute cycles</span> ${total}</div><div><span>Useful MACs</span> ${useful}</div><div><span>Array utilization</span> ${(100*useful/(total*64)).toFixed(1)}%</div><div><span>Edge efficiency (outputs ÷ 64·tiles)</span> ${(100*Wout*Wout/(NT*64)).toFixed(1)}%</div>`;
+ render()}
+// DOM for PEs
+const pec=[],chips=[],wch=[];
+for(let i=0;i<8;i++){for(let j=0;j<8;j++){const b=document.createElement('button');b.className='pe';b.innerHTML='<b></b><small></small>';b.onclick=()=>{sel=[i,j];const n=cyc;reset();goto(n)};$('#arr').append(b);pec.push(b)}
+ for(let q=0;q<8;q++){const c=document.createElement('div');c.className='chip';$('#arr').append(c);chips.push(c)}}
+for(let q=7;q>=0;q--)for(let j=0;j<8;j++){const c=document.createElement('div');c.className='chip';$('#wq').append(c);wch[q*8+j]=c}
+const cap=Math.min;
+function render(){
+ const bg=gv('--bg'),bd=gv('--bd'),shbg=gv('--shbg'),selc=gv('--sel'),resc=gv('--res'),okc=gv('--ok'),errc=gv('--err'),fg=gv('--fg'),mut=gv('--mut');
+ const cc=cmdAt(Math.min(cyc,TC-1)),sk=sel[0]*8+sel[1];
+ const held=new Uint8Array(N*N);
+ for(let i=0;i<8;i++)for(let j=0;j<8;j++){const k=i*8+j,tk=cur.tok[k],b=pec[k],r=cur.xr[k],c=cur.xc[k],ok=r>=0&&r<N&&c>=0&&c<N;
+  b.firstChild.textContent=r<0?'·':ok?lab(r,c):'×';b.lastChild.textContent=sym?'Σ'+cur.acc[k]:cur.acc[k];
+  const dim=tk!==NOP&&(tk.r0+i>=Wout||tk.c0+j>=Wout);
+  b.className='pe'+(sym?' y':'')+(tk.mac?' m':tk.sh?' s':'')+(cur.rv[k]?' f':'')+(k==sk?' sel':'')+(dim?' x':'');
+  if(ok)held[r*N+c]=1}
+ // image canvas
+ const big=$('#lbl').checked;ics=big?(sym?46:30):Math.max(4,Math.floor(480/N));const ic=$('#im');ic.width=ic.height=N*ics;let x=ic.getContext('2d');x.fillStyle=bd;x.fillRect(0,0,N*ics,N*ics);
+ x.font=`${sym?10:11}px sans-serif`;x.textAlign='center';x.textBaseline='middle';
+ const sr=cur.xr[sk],sc=cur.xc[sk];
+ for(let r=0;r<N;r++)for(let c=0;c<N;c++){x.fillStyle=(r==sr&&c==sc&&cur.tok[sk].mac)?selc:held[r*N+c]?shbg:bg;x.fillRect(c*ics+.5,r*ics+.5,ics-1,ics-1);
+  if(big){x.fillStyle=(r==sr&&c==sc&&cur.tok[sk].mac)?'#fff':fg;x.fillText(sym?`a(${r},${c})`:pv[r*N+c],c*ics+ics/2,r*ics+ics/2)}}
+ const wr=cc.r0+sel[0],wc=cc.c0+sel[1];x.setLineDash([4,3]);x.strokeStyle=selc;x.lineWidth=1.5;x.strokeRect(wc*ics,wr*ics,K*ics,K*ics);
+ x.setLineDash([]);x.strokeStyle=resc;x.lineWidth=2;const bs=8+K-1;x.strokeRect(cc.c0*ics+1,cc.r0*ics+1,cap(bs,N-cc.c0)*ics-2,cap(bs,N-cc.r0)*ics-2);
+ // output canvas
+ ocs=big?46:Math.max(4,Math.floor(420/Wout));const oc=$('#ou');oc.width=oc.height=Wout*ocs;x=oc.getContext('2d');x.fillStyle=bd;x.fillRect(0,0,Wout*ocs,Wout*ocs);
+ x.font='10px sans-serif';x.textAlign='center';x.textBaseline='middle';let nd=0,ne=0;
+ for(let r=0;r<Wout;r++)for(let c=0;c<Wout;c++){const v=outv[r*Wout+c],d=!isNaN(v),good=d&&v==gold[r*Wout+c];if(d){nd++;if(!good)ne++}
+  x.fillStyle=d?(good?okc:errc):bg;x.globalAlpha=d?.35:1;x.fillRect(c*ocs+.5,r*ocs+.5,ocs-1,ocs-1);x.globalAlpha=1;
+  if(big&&(sym||d)){x.fillStyle=d?fg:mut;x.fillText(sym?`c(${r},${c})`:v,c*ocs+ocs/2,r*ocs+ocs/2)}}
+ x.strokeStyle=resc;x.lineWidth=2;x.strokeRect(cc.c0*ocs+1,cc.r0*ocs+1,cap(8,Wout-cc.c0)*ocs-2,cap(8,Wout-cc.r0)*ocs-2);
+ if(cc.tile!==lastTile){lastTile=cc.tile;if(big){$('#imsc').scrollTo(Math.max(0,cc.c0*ics-30),Math.max(0,cc.r0*ics-30));$('#ousc').scrollTo(Math.max(0,cc.c0*ocs-30),Math.max(0,cc.r0*ocs-30))}}
+ // feeders, token
+ for(let i=0;i<8;i++)for(let q=0;q<8;q++){const f=cmdAt(cyc-i+q),r=f.r0+f.u+i,c=f.c0+f.idx,h=chips[i*8+q];h.textContent=f.sh?(r<N&&c<N?lab(r,c):'×'):'–';h.className='chip'+(f.sh?' on':'')+(q?'':' fr')}
+ for(let q=0;q<8;q++){const f=cmdAt(cyc+q),txt=f.mac?(sym?`w${f.u},${f.v}`:wv[f.u*K+f.v]):f.sh?'fill':f.tile>=0?'pad':'–';for(let j=0;j<8;j++){const h=wch[q*8+j];h.textContent=txt;h.className='chip'+(f.mac?' on':'')+(q?'':' fr')}}
+ const t=cmdAt(cyc);$('#tk').textContent=t.mac?(sym?`w${t.u},${t.v}`:'w = '+wv[t.u*K+t.v]):t.sh?'fill':t.tile>=0?'pad':'none';
+ $('#cy').textContent=`cycle ${cyc} / ${total}`;$('#scrub').value=cyc;
+ const tk=cur.tok[sk];$('#sp').textContent=`Selected PE(${sel[0]},${sel[1]})`+(tk!==NOP?` → out[${tk.r0+sel[0]}][${tk.c0+sel[1]}]${tk.r0+sel[0]>=Wout||tk.c0+sel[1]>=Wout?' (outside the output: discarded)':''}, trace of its MACs in this tile and before:`:'');
+ {const e=$('#ex');if(!terms.length)e.textContent='No MAC yet in this tile: the first token has not reached this PE.';else{const t0=terms[0],part=terms[terms.length-1].a,out=t0.R>=Wout||t0.C>=Wout;const sy=terms.map(t=>`a(${t.r},${t.c})*w(${t.u},${t.v})`).join(' + '),nu=terms.map(t=>`${t.px}*${t.w}`).join(' + '),more=tdone?'':' + …';
+ e.innerHTML=`<b>c(${t0.R},${t0.C})</b> ${out?'(outside the output, discarded) ':''}= ${sy}${more}`+(sym?`<br>${terms.length} of ${K*K} terms so far${tdone?' (final)':''}`:`<br>= ${nu}${more}<br>= <b>${part}</b> ${tdone?'(final sum)':'(partial sum so far)'}`)}}
+ const lg=log.slice(-14);$('#log').innerHTML=lg.map(s=>`<li>${s}</li>`).join('')||'<li>no MAC yet</li>';
+ const fin=arr==NT*8;$('#chk').innerHTML=fin?(ne==0&&bad==0?`<span class="ok">All ${Wout*Wout} outputs correct, 0 operand errors.</span>`:`<span class="er">${ne} wrong outputs, ${bad} operand errors.</span>`):`${arr/8|0} of ${NT} tiles received · ${nd} outputs written · ${bad} operand errors`;
+ let m;
+ if(t.tile>=0){const h=`<b>Tile ${t.tile+1}/${NT}</b> (band ${(t.tile/TB|0)+1}, column ${t.tile%TB+1}; outputs rows ${t.r0}–${Math.min(t.r0+7,Wout-1)}, cols ${t.c0}–${Math.min(t.c0+7,Wout-1)}). Kernel row u=${t.u}, command ${t.idx}/${P-1}. `;
+  m=h+(t.idx<7?'Fill: each row pushes a pixel in from the right edge; every PE shifts left, no multiply yet.':t.mac?`MAC with ${sym?`w${t.u},${t.v}`:'W['+t.u+']['+t.v+'] = '+wv[t.u*K+t.v]}: every PE multiplies its pixel by it and adds to its sum.${t.fi?' <b>First</b> MAC of the tile.':''}${t.la?' <b>Last</b> MAC of the tile.':''}`:'Padding: nothing issued; keeps the next kernel row on a multiple of 4 cycles.')+' <span style="color:var(--mut)">Row i sees this i cycles later.</span>'}
+ else m=fin?'<b>Job complete.</b> Every tile has drained. Change N or K above to try another case.':'<b>All commands issued.</b> The last tokens still travel down, and sums hop up one row per cycle.';
+ $('#cap').innerHTML=m}
+function play(){if(timer){clearInterval(timer);timer=null;$('#play').textContent='Play';return}
+ if(cyc>=total)goto(0);$('#play').textContent='Pause';acc0=0;
+ timer=setInterval(()=>{acc0+=(+$('#spd').value)*.05;const n=Math.floor(acc0);if(!n)return;acc0-=n;
+  for(let q=0;q<n&&cyc<total;q++)step();render();if(cyc>=total)play()},50)}
+$('#play').onclick=play;$('#stp').onclick=()=>{if(cyc<total){step();render()}};$('#prv').onclick=()=>{if(timer)play();goto(Math.max(0,cyc-1))};$('#rst').onclick=()=>{if(timer)play();goto(0)};
+$('#nt').onclick=()=>goto((((cyc/KP)|0)+1)*KP);$('#nb').onclick=()=>goto((((cyc/(KP*TB))|0)+1)*KP*TB);$('#en').onclick=()=>goto(total);
+$('#scrub').oninput=e=>{if(timer)play();goto(+e.target.value)};
+['N','K','mode','rng','seed'].forEach(i=>$('#'+i).onchange=()=>{if(timer)play();build()});
+$('#roll').onclick=()=>{$('#seed').value=Math.floor(Math.random()*1e6);build()};$('#lbl').onchange=render;
+$('#im').onmousemove=e=>{const b=e.target.getBoundingClientRect(),c=Math.floor((e.clientX-b.left)*N/b.width),r=Math.floor((e.clientY-b.top)*N/b.height);if(r>=0&&r<N&&c>=0&&c<N)$('#hv').textContent=`  a(${r},${c})${sym?'':' = '+pv[r*N+c]}`};
+build();
+</script></body></html>

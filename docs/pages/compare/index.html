@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feeders and RAMs compared</title>
+<meta name="claude:search" content="A dark, scrollable three-column comparison of the feeders and RAMs in three designs of an 8 by 8 convolution accelerator: base, pipeline and base-optimized, side by side. Each section shows one topic, such as RAM layout, image rows, pixel feeders, weight feeder, port priority and output RAM, with diagrams, the Verilog line that differs and a tag for what is the same or changed. Speaking notes can be switched on for presenting.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a0f1f;--s9:#0f1530;--s85:#141b3a;--s8:#1a2348;--s7:#26315f;--s6:#3a4679;--s4:#98a3cf;--s3:#b3bbdd;--ink:#e4e8f7;--ctl:#e7a83c;--mem:#d46ba8;--dp:#45c4e6;--out:#5fcf8c;--wt:#c9a3e8;--img:#7f9fd8;--job2:#e9b872;--mono:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:116px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul{margin:0}b{font-weight:600}[hidden]{display:none!important}
+.w{max-width:1560px;margin:auto;padding-inline:20px}
+.hero{padding-block:26px 18px}.hero h1{font-size:clamp(28px,3.2vw,40px);line-height:1.1;font-weight:600}.hero p{color:var(--s3);max-width:68ch;margin-top:8px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;margin-top:14px}.bar label{display:flex;gap:9px;align-items:center;min-height:44px;cursor:pointer}.bar input{width:20px;height:20px;accent-color:var(--ctl)}.bar a{color:var(--dp)}
+:focus-visible{outline:2px solid var(--dp);outline-offset:2px}
+.hd{position:sticky;top:0;z-index:5;background:var(--s9);border-block:1px solid var(--s7)}
+nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--s7)}nav a{flex:none;color:var(--s3);text-decoration:none;font-size:15px;padding:10px 11px;border-bottom:3px solid transparent}nav a:hover{color:#fff}nav a[aria-current]{color:#fff;border-color:var(--dp)}
+.c3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.names{padding-block:9px}.names b{font-size:20px;line-height:1.25;display:block}.names span{font-size:14.5px;color:var(--s4)}
+section{padding-block:38px 10px}h2{font-size:27px;line-height:1.2;font-weight:600}.take{color:var(--s3);margin:6px 0 16px;max-width:82ch}
+.cell{background:var(--s9);border:1px solid var(--s7);border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}.cell.ch{border-color:var(--ctl)}
+.who{display:none;font-weight:600;font-size:18px}
+.tag{align-self:flex-start;justify-self:start;font-size:14px;font-weight:600;border-radius:5px;padding:2px 9px;background:var(--s8);color:var(--s3)}.ch .tag{background:var(--ctl);color:var(--bg)}
+.cell h3{font-size:18.5px;line-height:1.3;font-weight:600}.cell ul{padding-left:19px;display:grid;gap:7px}.cell li::marker{color:var(--s4)}
+.see{margin-top:auto;padding-top:10px;border-top:1px solid var(--s7);font-size:15px;color:var(--s4)}.see b{color:var(--dp)}
+pre{margin:0;background:#070b18;border-radius:7px;padding:10px 12px;font:13.5px/1.55 var(--mono);color:#d7def5;white-space:pre-wrap;overflow-wrap:anywhere}pre mark{background:none;color:var(--ctl);font-weight:600}
+.say{border:1px dashed var(--ctl);border-radius:10px;padding:13px 18px;margin-bottom:16px;color:#f1d29a;max-width:110ch}.say p+p{margin-top:7px}.say b{color:#fff}body:not(.notes) .say{display:none}
+.big{display:flex;flex-wrap:wrap;gap:6px 26px}.big div{font-size:14.5px;color:var(--s4);line-height:1.3}.big b{display:block;font-size:30px;line-height:1.15;color:var(--ink)}.big .up b{color:var(--out)}
+/* timeline */
+.tl{display:grid;gap:5px}.tl>div{display:grid;grid-template-columns:66px minmax(0,1fr);align-items:center;font-size:14px;color:var(--s3)}.tl i{position:relative;height:25px;background:var(--s8);border-radius:4px;display:block}.tl u{position:absolute;inset-block:0;border-radius:3px;text-decoration:none;font:600 13px/25px var(--mono);font-style:normal;text-align:center;color:var(--bg);overflow:hidden}.j0{background:#7f9fd8}.j1{background:#e9b872}.j2{background:#5fcf8c}
+/* ram map */
+.ram{display:grid;gap:14px}.ram h4{margin:0 0 6px;font-size:16px;font-weight:600}.ram h4 span{font-weight:400;color:var(--s4);font-size:14.5px}.mm{display:flex;gap:8px;align-items:stretch}.mac{flex:0 0 27%;border:2px solid var(--mem);border-radius:5px;overflow:hidden;display:flex;flex-direction:column}.mac i{display:block;flex:none}.lab{flex:1;display:flex;flex-direction:column;font-size:14px;line-height:1.2}.lab span{flex:none;display:flex;align-items:center;color:var(--s3);padding-left:4px;white-space:nowrap}.ramimg{min-height:290px}
+.f-img{background:var(--img)}.f-wt{background:var(--wt)}.f-wt2{background:#a27fd0}.f-out{background:var(--out)}.f-no{background:var(--s8)}.f-j2{background:var(--job2)}
+/* slots */
+.sl{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px}.sl i{font:500 13px/23px var(--mono);text-align:center;border-radius:3px;background:var(--s8);color:var(--s3)}.sl .a{background:var(--img);color:var(--bg)}.sl .n{background:var(--job2);color:var(--bg)}.sl .r{background:var(--dp);color:var(--bg);font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:3px 14px;font-size:14px;color:var(--s3)}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+/* commands */
+.cm{display:grid;gap:5px}.cm div{display:grid;grid-template-columns:54px minmax(0,1fr);align-items:center;font-size:14px;color:var(--s3)}.cm p{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px}.cm i{height:24px;border-radius:2px;background:var(--s7)}.cm .fi{background:var(--ctl)}.cm .ma{background:var(--dp)}.cm .lo{background:var(--out)}.cm .no{background:repeating-linear-gradient(45deg,var(--s7) 0 3px,var(--s9) 3px 6px)}
+/* ports */
+.po{display:grid;gap:9px}.po>div{border:1px solid var(--s7);border-radius:7px;padding:8px 11px}.po h4{margin:0 0 4px;font-size:15.5px;font-weight:600}.po ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:5px;counter-reset:p}.po li{counter-increment:p;font-size:14.5px;line-height:1.3;border-radius:5px;padding:4px 8px;background:var(--s8)}.po li.wr{box-shadow:inset 3px 0 var(--ctl)}.po li.rd{box-shadow:inset 3px 0 var(--dp)}.po .q li:before{content:counter(p) ". ";font-weight:600}
+/* words */
+.wo{display:grid;gap:8px}.wo div{display:grid;grid-template-columns:minmax(0,1.15fr) repeat(4,minmax(0,.6fr));gap:3px;align-items:center;font-size:14px;color:var(--s3)}.wo i{font:500 13px/26px var(--mono);text-align:center;background:var(--s8);border-radius:3px;height:26px}.wo .o{background:var(--out);color:var(--bg);font-weight:600}
+.wide{background:var(--s9);border:1px solid var(--s7);border-radius:10px;padding:18px 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:20px 34px;align-items:center}.wide ul{padding-left:19px;display:grid;gap:8px}.scroll{overflow-x:auto}.sk{border-collapse:separate;border-spacing:3px;font:500 13px var(--mono);width:100%;min-width:470px}.sk td{height:25px;text-align:center;border-radius:3px;background:var(--s8)}.sk th{color:var(--s4);font-weight:500;text-align:left;white-space:nowrap}.sk thead th{text-align:center}.sk .p0{background:var(--ctl);color:var(--bg)}.sk .p1{background:var(--dp);color:var(--bg)}
+footer{padding-block:34px 60px;color:var(--s4);font-size:15px}footer p{max-width:90ch}footer a{color:var(--dp)}
+@media(max-width:1100px){body{font-size:16px}.cell{padding:13px 12px}.c3{gap:9px}.w{padding-inline:16px}.cell ul{padding-left:16px}.wide{grid-template-columns:minmax(0,1fr)}.names span{font-size:13.5px}.mac{flex-basis:23%}}
+@media(max-width:860px){.names{display:none}section .c3{grid-template-columns:minmax(0,1fr)}.who{display:block}html{scroll-padding-top:60px}.ramimg{min-height:0}}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style></head><body>
+<div class="w hero"><h1>Feeders and RAMs in the three designs</h1>
+<p>One topic per section, always in the same order: base, pipeline, base-optimized. An orange frame marks a change from the base.</p>
+<div class="bar"><label><input type="checkbox" id="notes">Show my speaking notes</label><a href="https://claude.ai/artifact/AvPLQvvnEAai2cV5vCPMiU">Open the simulation</a></div></div>
+<div class="hd"><div class="w"><nav id="nav" aria-label="Topics"></nav><div class="c3 names"><div><b>Base</b><span>Load, then compute, then send</span></div><div><b>Pipeline</b><span>Up to 3 jobs overlap</span></div><div><b>Base-optimized</b><span>Image streams in during compute</span></div></div></div></div>
+<main class="w" id="m"></main>
+<footer class="w"><p>Cycle numbers come from the cycle model behind the simulation, with a host that never stalls. “In the simulation” cycles are for N = 16, K = 3 (job 1 in the pipeline, with job 2 at its preset N = 16, K = 5). Code lines are from the branches main, pipeline and base-optimized. All divisions drop the rest.</p></footer>
+<script>
+{
+const D = ['Base', 'Pipeline', 'Base-optimized'], rng = n => [...Array(n).keys()];
+const ul = a => `<ul>${a.map(x => `<li>${x}</li>`).join('')}</ul>`;
+const key = a => `<div class="key">${a.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>`;
+// ---- spans [first, last + 1] per stage and job, three jobs N 16 K 3, read from the cycle model
+const TL = [
+ [[[5,73],[285,353],[565,633]],[[75,238],[355,518],[635,798]],[[169,282],[449,562],[729,842]]],
+ [[[5,73],[76,268],[271,464]],[[75,238],[271,434],[467,630]],[[169,283],[365,478],[561,674]]],
+ [[[5,84],[209,288],[413,492]],[[47,179],[251,383],[455,587]],[[126,206],[330,410],[534,614]]]];
+const tl = d => `<div class="tl" role="img" aria-label="Timeline of three jobs">${['Load', 'Compute', 'Send'].map((n, l) => `<div><span>${n}</span><i>${TL[d][l].map(([a, b], j) => `<u class="j${j}" style="left:${a / 8.44}%;width:${(b - a) / 8.44}%">${j + 1}</u>`).join('')}</i></div>`).join('')}</div>`;
+const big = a => `<div class="big">${a.map(([v, t, u]) => `<div class="${u ? 'up' : ''}"><b>${v}</b>${t}</div>`).join('')}</div>`;
+// ---- RAM maps, to scale: 1 KB = 120 px. Regions: [words, class, label]
+const mac = (n, reg) => `<div class="mm">${rng(n).map(() => `<div class="mac">${reg.map(([w, c]) => `<i class="${c}" style="height:${w * 120 / 256}px"></i>`).join('')}</div>`).join('')}<div class="lab">${reg.map(([w, , t]) => `<span style="height:${w * 120 / 256}px">${t}</span>`).join('')}</div></div>`;
+const ram = (i, o) => `<div class="ram"><div class="ramimg"><h4>Image RAM <span>${i[0]}</span></h4>${mac(2, i[1])}</div><div><h4>Output RAM <span>${o[0]}</span></h4>${mac(o[2], o[1])}</div></div>`;
+// ---- row slots while band 2 (output rows 8 to 15) computes, N 64 K 3
+const slots = d => `<div class="sl">${rng(d === 2 ? 24 : 64).map(s => { const R = d === 2 && s < 8 ? s + 24 : s; return `<i class="${R >= 8 && R < 18 ? 'r' : d === 1 && s < 8 ? 'n' : 'a'}">${R}</i>`; }).join('')}</div>`;
+// ---- commands of one tile, K 3
+const cmds = rows => `<div class="cm" role="img" aria-label="Commands of each kernel row">${rows.map((r, u) => `<div><span>u = ${u}</span><p>${[...r].map(c => `<i class="${{ f: 'fi', m: 'ma', l: 'lo', '.': 'no' }[c]}"></i>`).join('')}</p></div>`).join('')}</div>`;
+const CK = key([['var(--ctl)', 'fill'], ['var(--dp)', 'multiply'], ['var(--s6)', 'empty']]);
+// ---- ports: [title, 'q' if the order is a priority, [[r|w, text]]]
+const ports = a => `<div class="po">${a.map(([t, q, l]) => `<div><h4>${t}</h4><ol class="${q}">${l.map(([k, x]) => `<li class="${k === 'w' ? 'wr' : 'rd'}">${x}</li>`).join('')}</ol></div>`).join('')}</div>`;
+const words = a => `<div class="wo">${a.map(([n, l]) => `<div><span>${n}</span>${l.map(x => `<i class="${x === '' ? '' : 'o'}">${x === '' ? '' : 'c' + x}</i>`).join('')}</div>`).join('')}</div>`;
+const skew = `<div class="scroll"><table class="sk"><thead><tr><th>cycle</th>${rng(12).map(c => `<th>${76 + c}</th>`).join('')}</tr></thead>${rng(8).map(f => `<tr><th>feeder ${f}</th>${rng(12).map(c => { const a = c >= f && (c - f) % 4 === 0; return `<td class="${a ? 'p' + (f >> 2) : ''}">${a ? 'C' + (c - f) : ''}</td>`; }).join('')}</tr>`).join('')}</table></div>`;
+
+// cell: [tag, heading, body html, where to see it]. Tag 'Same as base' keeps a quiet frame.
+const S = [
+['overview', 'Overview', 'What overlaps, and what it buys',
+ 'Three jobs in a row (N = 16, K = 3), drawn on the same time scale. The three designs differ in <b>when the RAMs are written</b> and <b>how much they must hold</b>.',
+ ['“The feeders do nearly the same work in all three. What changes is when the RAMs are written, and how much they must hold.”', 'Point at the Load row: in the base it never overlaps Compute of another job. In the pipeline job 2 loads while job 1 computes. In base-optimized a job overlaps with itself.', '<b>Is the pipeline faster for one job?</b> No, 3,547 against 3,548 cycles. It only wins with jobs back to back.'],
+ [['The reference', 'One job at a time', tl(0) + big([['6 KB', 'RAM'], ['3,548', 'cycles, 1 job'], ['10,636', 'cycles, 3 jobs']]) + ul(['The whole image is loaded first, then the array starts.', 'So image writes and feeder reads never happen together.'])],
+  ['Changed', 'The next job loads early', tl(1) + big([['6 KB', 'RAM'], ['3,547', 'cycles, 1 job'], ['8,451', 'cycles, 3 jobs', 1]]) + ul(['Job 2 loads while job 1 computes.', '3 jobs take about 21% fewer cycles. One job gains nothing.'])],
+  ['Changed', 'A job computes while it loads', tl(2) + big([['3 KB', 'RAM', 1], ['2,068', 'cycles, 1 job', 1], ['6,196', 'cycles, 3 jobs', 1]]) + ul(['Compute starts after about 9 image rows.', 'It improves the base, not the pipeline: jobs do not overlap.'])]], 'The cycle counts below the bars are for N = 64, K = 3.'],
+['rams', 'RAM layout', 'What each RAM holds',
+ 'Drawn to scale. Each pink box is one SRAM macro; the numbers are its addresses.',
+ ['“The pipeline adds one more kernel slot in space that was empty. Base-optimized halves everything and moves the kernel.”', '<b>Why does the pipeline still need 4 KB for the image?</b> It keeps the whole image of the computing job. Only base-optimized streams it.'],
+ [['The reference', 'Full image, kernel next to the output', ram(['2 × 2 KB', [[512, 'f-img', '0–511: image']]], ['2 × 1 KB', [[128, 'f-out', '0–127: output ring'], [32, 'f-wt', '128–159: kernel'], [96, 'f-no', 'empty']], 2]) + ul(['All 64 image rows fit.', 'The kernel uses free space in the output RAM.'])],
+  ['Changed', 'A second kernel slot', ram(['2 × 2 KB', [[512, 'f-img', '0–511: image']]], ['2 × 1 KB', [[128, 'f-out', '0–127: output ring'], [32, 'f-wt', '128–159: slot 0'], [32, 'f-wt2', '160–191: slot 1'], [64, 'f-no', 'empty']], 2]) + ul(['Same macros, same image layout.', 'Slot 1 holds the next job’s kernel.'])],
+  ['Changed', 'Half the memory, kernel moved', ram(['2 × 1 KB', [[192, 'f-img', '0–191: 24-row ring'], [64, 'f-wt', '192–255: kernel']]], ['1 × 1 KB', [[256, 'f-out', '0–255: 16 output rows']], 1]) + ul(['The kernel is stored twice: the same copy in both image banks.', 'The output RAM needs only one macro.'])]]],
+['image', 'Image rows', 'Image RAM: where a row lives',
+ 'The same moment in each design: near the end of band 2 (output rows 8 to 15), N = 64, K = 3. Each box is one row slot, with the image row stored in it.',
+ ['“We never need the whole image at once, so base-optimized keeps 24 rows and reuses them.”', '<b>Why 24?</b> One band reads at most 8 + K − 1 = 23 rows. 24 is the next even number, so both banks get 12 slots.', '<b>Why two banks?</b> The 8 feeders read neighbouring rows, up to 2 words per cycle. Even and odd rows sit in different banks.'],
+ [['The reference', '64 slots, one per row', slots(0) + key([['var(--dp)', 'rows band 2 reads'], ['var(--img)', 'this image']]) + `<pre>bank    = R mod 2\naddress = (R / 2) × 16 + C / 4</pre>` + ul(['Pixel R26 C9: bank 0, address 210.', 'A row stays until the next job.'])],
+  ['Changed', 'Same slots, shared by two images', slots(1) + key([['var(--dp)', 'rows band 2 reads'], ['var(--img)', 'job n'], ['var(--job2)', 'job n + 1']]) + `<pre>bank    = R mod 2\naddress = (R / 2) × 16 + C / 4</pre>` + ul(['The address rule is the same.', 'The next image overwrites rows 0–7: job n has finished with them.'])],
+  ['Changed', '24 slots, used as a ring', slots(2) + key([['var(--dp)', 'rows band 2 reads'], ['var(--img)', 'other rows of this image']]) + `<pre>bank    = R mod 2\naddress = (<mark>(R mod 24)</mark> / 2) × 16 + C / 4</pre>` + ul(['Pixel R26 C9: slot 2, bank 0, address 18.', 'Rows 24–31 have replaced rows 0–7.'])]]],
+['writes', 'Image writes', 'When may the image be written?',
+ 'The base needs no rule. The other two write while the feeders read, so each write passes two checks: is the old row finished, and is port 0 free?',
+ ['“The base never loads and computes at the same time. The moment you overlap them, you need rules.”', '<b>Why wait 16 cycles before releasing rows?</b> The last reads of the previous band are still inside the feeders.'],
+ [['The reference', 'No check needed', ul(['Loading ends before computing starts.', 'Port 0 is free during the whole load.', 'One image word is taken per cycle.'])],
+  ['Changed', 'Released row + free port', `<pre>row_free  = img_free_all || (row < <mark>img_rel_row</mark>)\nbank_busy = feeders 0–3 read this bank</pre>` + ul(['Row R is written only if job n has released it, or if COMPUTE is idle.', 'Rows are released 16 cycles after a new band starts.', 'If a feeder uses port 0 of that bank, the write waits.']), 'In the simulation: cycle <b>164</b>, rows 0–7 are released. Cycle <b>165</b>, the write waits for feeder 1.'],
+  ['Changed', 'Room in the ring + free port', `<pre>ring_room = (row - <mark>free_row</mark>) < 24\n!p0_busy[row[0]]</pre>` + ul(['Row R is written only when row R − 24 is no longer read.', 'A feeder or weight read on port 0 makes the write wait.', 'The other way round: a kernel row starts only when its image rows have arrived.']), 'In the simulation: cycle <b>57</b>, the write waits for feeder 0. Cycle <b>58</b>, it goes through.']]],
+['common', 'Pixel feeders: shared', 'Pixel feeders: what never changes', '', ['“A feeder turns ‘I need this pixel’ into a RAM read, and hands over the right byte two cycles later.”', 'Read one row of the table: a read every 4 cycles. Read one column: at most two feeders, one on each port.', '<b>Why pad kernel rows to a multiple of 4?</b> It keeps this 4-cycle rhythm, so two feeders never need the same port of the same bank.'],
+ `<div class="wide"><div style="display:grid;gap:12px"><span class="tag">Same in all three</span>${ul(['<b>8 feeders</b>, one per array row. Each gives one pixel per cycle.', '<b>One read lasts 4 cycles.</b> A word has 4 pixels, kept in <b>word_q</b>.', '<b>Three stages:</b> S0 asks, S1 the SRAM answers, S2 the byte leaves.', '<b>Each feeder starts one cycle after the one above,</b> so only feeders i and i&nbsp;+&nbsp;4 read together.', '<b>Fixed ports:</b> feeders 0–3 use port 0, feeders 4–7 use port 1.'])}</div><div>${skew}<div style="margin-top:8px">${key([['var(--ctl)', 'port 0'], ['var(--dp)', 'port 1']])}</div><p style="font-size:15px;color:var(--s4);margin-top:6px">C8 = reads the word with columns 8 to 11. The cycles are from the base, N = 16, K = 3: look at 76, 77 and 78 for S0, S1 and S2, and at 80 for two readers.</p></div></div>`],
+['pixel', 'Pixel feeder address', 'Pixel feeder: the address it asks for',
+ 'Only base-optimized changes the module, and only in this one step.',
+ ['“The pipeline did not touch this file at all. Base-optimized swaps the row for the ring slot.”'],
+ [['The reference', 'Row number', `<pre>image_row = cmd_row + ROW\nrd_bank = image_row[0]\nrd_addr = {image_row[6:1], 4'b0000}\n          + cmd_col[6:2]</pre>` + ul(['Each feeder adds its own number ROW (0 to 7).'])],
+  ['Same as base', 'Row number', `<pre>image_row = cmd_row + ROW\nrd_bank = image_row[0]\nrd_addr = {image_row[6:1], 4'b0000}\n          + cmd_col[6:2]</pre>` + ul(['pixel_feeder.v is the same file as in the base.'])],
+  ['Changed', 'Ring slot', `<pre>slot_sum = <mark>cmd_slot</mark> + ROW\nslot = <mark>(slot_sum >= 24) ? slot_sum - 24\n                       : slot_sum</mark>\nrd_bank = slot[0]\nrd_addr = {slot[4:1], cmd_col[5:2]}</pre>` + ul(['The controller sends the slot, and the feeder wraps it at 24.'])]]],
+['bottom', 'Bottom feeder', 'Next kernel row: refill or copy?',
+ 'One tile with K = 3. Each line is one kernel row, each box is one command (one cycle).',
+ ['“The pixels for the next kernel row are already in the array, one PE lower. Base-optimized copies them instead of reading them again.”', 'Array row 7 has no PE below it, so it needs a 9th feeder.'],
+ [['The reference', 'Refill every time', cmds(['fffffffmmm..', 'fffffffmmm..', 'fffffffmmm..']) + CK + big([['36', 'cycles per tile']]) + ul(['Each kernel row starts with 7 fill commands.'])],
+  ['Same as base', 'Refill every time', cmds(['fffffffmmm..', 'fffffffmmm..', 'fffffffmmm..']) + CK + big([['36', 'cycles per tile']]) + ul(['No bottom feeder.'])],
+  ['New', 'Copy from below + a 9th feeder', cmds(['.........fffffffmmm.', 'lmm.', 'lmm.']) + key([['var(--ctl)', 'fill'], ['var(--dp)', 'multiply'], ['var(--out)', 'load + multiply'], ['var(--s6)', 'empty']]) + big([['28', 'cycles per tile', 1]]) + ul(['Each PE saves the pixel of the PE below in a <b>shadow register</b>.', 'The <b>bottom feeder</b> reads 8 pixels (2 words) of row r0 + u + 8 for array row 7.', 'K&nbsp;≥&nbsp;5: both words in one cycle, on ports 0 and 1. K&nbsp;≤&nbsp;4: two cycles, on port 1.']), 'In the simulation: cycles <b>72</b> and <b>73</b>, the bottom feeder reads its two words.']]],
+['weight', 'Weight feeder', 'Weight feeder: when and where it reads',
+ 'One weight per cycle for the whole array. Every tile reads the whole kernel again, in all three designs.',
+ ['“In the base the weight read must happen in one exact cycle, so it always wins. In base-optimized it reads ahead, so it can wait for a free port.”'],
+ [['The reference', 'Reads exactly when needed', `<pre>rd_en   = cmd_mac && (cmd_wi[1:0] == 0)\nrd_bank = kword[0]\nrd_addr = 128 + kword[5:1]</pre>` + ul(['Reads when weight wi is lane 0.', 'Always port 1 of the output RAM. The bank is fixed by the word number.', 'Shares that port with the output side. <b>The weight goes first.</b>']), 'In the simulation: word 0 is read at cycle <b>83</b> and used at <b>86</b>. At <b>191</b> the output side has to wait.'],
+  ['Changed', 'Same, plus the slot', `<pre>rd_en   = cmd_mac && (cmd_wi[1:0] == 0)\nrd_bank = kword[0]\nrd_addr = 128 + <mark>{slot, 5'd0}</mark> + kword[5:1]</pre>` + ul(['{slot, 5\'d0} is slot × 32.', 'Jobs alternate: slot 0, slot 1, slot 0.', 'Timing, port and priority are as in the base.']), 'In the simulation: Find → “weight read from slot 1”.'],
+  ['Changed', 'Reads ahead into a queue', `<pre>wt_req  = active && (<mark>after <= 1</mark>)\nwt_addr = {2'b11, wt_word}   // 192 + k</pre>` + ul(['A queue keeps up to 2 words ready: <b>head</b> and <b>next</b>.', 'It reads from the image RAM. Both banks hold the kernel, so any free port works.', 'Order: bank 0 port 1, bank 1 port 1, bank 0 port 0, bank 1 port 0.', '<b>Pixel reads go first.</b> The weight takes what is left.']), 'In the simulation: word 0 is read at cycle <b>9</b> and used at <b>67</b>. At <b>76</b> the read takes port 0.']]],
+['ports', 'Who uses each port', 'Who uses each port',
+ 'Port 0 can read or write, port 1 can only read. Where two can meet, the numbers give the order.',
+ ['“This is the part where overlap costs something: more users per port means a fixed order.”', 'Compare image port 0 across the row: never shared at the same time, then shared by two, then by three.'],
+ [['The reference', 'Little sharing', ports([['Image, port 0', '', [['w', 'image writes (loading)'], ['r', 'feeders 0–3 (computing)']]], ['Image, port 1', '', [['r', 'feeders 4–7']]], ['Output, port 0', '', [['w', 'kernel writes (loading)'], ['w', 'results (computing)']]], ['Output, port 1', 'q', [['r', 'weights'], ['r', 'output side']]]])],
+  ['Changed', 'Reads and results before loading', ports([['Image, port 0', 'q', [['r', 'feeders 0–3'], ['w', 'next image']]], ['Image, port 1', '', [['r', 'feeders 4–7']]], ['Output, port 0', 'q', [['w', 'results'], ['w', 'next kernel']]], ['Output, port 1', 'q', [['r', 'weights'], ['r', 'output side']]]])],
+  ['Changed', 'Image RAM busier, output RAM simpler', ports([['Image, port 0', 'q', [['r', 'feeders 0–3, bottom feeder (K&nbsp;≥&nbsp;5)'], ['r', 'weights'], ['w', 'image writes']]], ['Image, port 1', 'q', [['r', 'feeders 4–7, bottom feeder'], ['r', 'weights']]], ['Output, port 0', '', [['w', 'results']]], ['Output, port 1', '', [['r', 'output side']]]])]], key([['var(--ctl)', 'write'], ['var(--dp)', 'read']])],
+['output', 'Output RAM', 'Output RAM: where a finished row goes',
+ 'Output row 1, columns 0 to 7 (N = 16, K = 3, so the output is 14 wide). One line is one word, with its 4 lanes.',
+ ['“Packed output can spread 8 pixels over 3 words. Giving each row its own slot makes it always 2, so one macro with one write port is enough.”', 'The price: the output side must join the rows again before sending.'],
+ [['The reference', 'Packed, in a ring of 256 words', words([['word 3', ['', '', 0, 1]], ['word 4', [2, 3, 4, 5]], ['word 5', [6, 7, '', '']]]) + `<pre>q = r × Wout + c,  w = q / 4\nbank = w mod 2,  address = (w / 2) mod 128</pre>` + ul(['Up to 3 words per row, so two banks are needed.', 'Guard: at most 256 unsent words after a band.', 'The output side sends 1 word per 2 cycles.'])],
+  ['Changed', 'Same ring, shared by the jobs', words([['word 3', ['', '', 0, 1]], ['word 4', [2, 3, 4, 5]], ['word 5', [6, 7, '', '']]]) + `<pre>w = <mark>job base</mark> + q / 4\nbank = w mod 2,  address = (w / 2) mod 128</pre>` + ul(['Word numbers continue from job to job: job 1 has words 0–48, job 2 starts at 49.', 'Guard: the same 256 words, counted across jobs.', 'A queue of 2 jobs tells the output side where each job ends.'])],
+  ['Changed', 'One slot per output row', words([['address 16', [0, 1, 2, 3]], ['address 17', [4, 5, 6, 7]]]) + `<pre>address = <mark>(r mod 16) × 16 + c / 4</mark>\none macro, no bank</pre>` + ul(['Always 2 words: one now, one in the next cycle.', 'Guard: 16 row slots, so r0 ≤ rows read + 8.', 'The output side joins the rows (<b>hold</b>) and sends up to 1 word per cycle (<b>skid register</b>).'])]]]
+];
+const note = n => `<div class="say">${n.map((x, i) => `<p>${i ? '' : '<b>Say:</b> '}${x}</p>`).join('')}</div>`;
+document.getElementById('m').innerHTML = S.map(([id, , h, take, n, c, end]) => `<section id="${id}"><h2>${h}</h2><p class="take">${take}</p>${note(n)}${typeof c === 'string' ? c : `<div class="c3">${c.map(([tag, t, b, see], d) => `<article class="cell ${/Changed|New/.test(tag) ? 'ch' : ''}"><span class="who">${D[d]}</span><span class="tag">${tag}</span><h3>${t}</h3>${b}${see ? `<p class="see">${see}</p>` : ''}</article>`).join('')}</div>`}${end ? `<div style="margin-top:12px;font-size:15px;color:var(--s4)">${end}</div>` : ''}</section>`).join('');
+const nav = document.getElementById('nav'); nav.innerHTML = S.map(([id, n]) => `<a href="#${id}">${n}</a>`).join('');
+const links = [...nav.children], secs = S.map(([id]) => document.getElementById(id)); let on = -1;
+const spy = () => { let k = 0; secs.forEach((s, i) => { if (s.getBoundingClientRect().top < innerHeight * .35) k = i; }); if (k === on) return; on = k; links.forEach((a, i) => i === k ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')); nav.scrollLeft = links[k].offsetLeft - nav.clientWidth / 2; };
+addEventListener('scroll', spy, { passive: true }); spy();
+const nb = document.getElementById('notes'); nb.onchange = () => document.body.classList.toggle('notes', nb.checked); nb.onchange();
+}
+</script></body></html>

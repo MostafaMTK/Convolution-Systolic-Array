@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feeders and SRAMs</title>
+<meta name="claude:search" content="An interactive explainer of how the pixel, weight, bottom and partial-sum feeders and the image and output SRAMs work in five 8 by 8 systolic convolution accelerators. Step cycle by cycle through memory maps, port timelines and feeder registers, pick test jobs, and jump to every corner case. Like a logic analyser with a guided textbook.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#131416);--ink:light-dark(#15171a,#eceef0);--mut:light-dark(#555c66,#a3aab3);--pane:light-dark(#f1f1ee,#1d1f22);--line:light-dark(#d5d5cf,#34373c);--cell:light-dark(#fff,#17181b);
+--pix:light-dark(#1457c8,#6ea8ff);--ker:light-dark(#a85400,#ffb257);--out:light-dark(#00736a,#45cfc0);--ps:light-dark(#a3196f,#f283c4);--bad:light-dark(#c01818,#ff7d7d);--hi:#ffe14a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:12px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.w{max-width:1280px;margin:auto;padding-inline:max(16px,3vw)}
+header{padding-top:22px}h1{font-size:34px;line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em}h2{font-size:26px;line-height:1.15;margin:0 0 6px}h3{font-size:17px;margin:0 0 4px;line-height:1.3}p{margin:0 0 10px;max-width:72ch}
+.mono,code{font-family:"IBM Plex Mono",ui-monospace,monospace}
+button,select,input{font:inherit;font-size:16px;color:inherit;background:var(--cell);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 12px}
+button{cursor:pointer}button:hover{border-color:var(--ink)}:focus-visible{outline:3px solid var(--pix);outline-offset:1px}
+nav{display:flex;gap:2px;overflow-x:auto;margin-top:16px;border-bottom:2px solid var(--ink)}
+nav button{flex:none;border:0;background:none;border-radius:6px 6px 0 0;color:var(--mut);font-weight:500}nav button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+#lead{font-size:19px;line-height:1.4;margin:16px 0 12px;max-width:80ch}
+.links{display:flex;gap:18px;overflow-x:auto;font-size:15px;margin-bottom:12px}.links a{color:var(--pix);flex:none;padding:6px 0}
+#stage{background:var(--pane);padding-block:14px 22px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.bar label{font-size:14px;color:var(--mut);display:flex;gap:6px;align-items:center}
+#sc{max-width:100%}#cyc{width:92px}#play{background:var(--ink);color:var(--bg);min-width:84px;font-weight:600}
+.cust{display:none;gap:8px;flex-wrap:wrap;align-items:center}.cust.on{display:flex}.cust input{width:70px}
+canvas{display:block;width:100%}#ov{cursor:pointer;touch-action:pan-y}#lanes{margin-top:6px}
+#pin{display:none;background:var(--hi);color:#15171a;padding:10px 14px;border-radius:6px;margin-bottom:10px}#pin.on{display:flex;gap:12px;align-items:start;justify-content:space-between}#pin p{margin:0;max-width:95ch}#pin button{background:none;border:0;color:#15171a;min-height:30px;padding:0 6px;text-decoration:underline}
+.head{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;margin:10px 0 4px}.head b{font-size:22px}.head span{color:var(--mut);font-size:15px}
+#say{margin:0;padding:0;list-style:none;display:grid;gap:3px 24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));min-height:112px;align-content:start;font-size:15.5px;line-height:1.4}
+#say li{padding-left:18px;position:relative}#say li:before{content:"";position:absolute;left:0;top:.42em;width:10px;height:10px;border-radius:2px;background:var(--c,var(--mut))}#say li.q{font-weight:600}
+.mach{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:22px;margin-top:14px}@media(max-width:980px){.mach{grid-template-columns:minmax(0,1fr)}}
+.t{font-size:14px;font-weight:600;margin:0 0 5px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;max-width:none}.t span{font-weight:400;color:var(--mut)}
+.box{margin-bottom:16px}.scroll{overflow-x:auto}
+#hov{font-size:14px;color:var(--mut);min-height:22px}
+.fd{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}.fd th{text-align:left;font-weight:500;color:var(--mut);padding:2px 8px 4px 0}.fd td{padding:3px 6px 3px 0;border-top:1px solid var(--line);height:31px}
+.rq{display:inline-block;background:var(--pix);color:var(--bg);border-radius:3px;padding:1px 6px;font-weight:600}.rq.k{background:var(--ker)}.rq.p{background:var(--ps)}.rq.o{background:var(--out)}.no{color:var(--mut);opacity:.75}
+.wd{display:inline-flex;vertical-align:middle;border:1px solid var(--line);border-radius:3px;overflow:hidden;font:500 13px/21px "IBM Plex Mono",monospace;background:var(--cell)}.wd i{font-style:normal;padding:0 4px;min-width:25px;text-align:center;border-left:1px solid var(--line);color:var(--c)}.wd i:first-child{border-left:0}.wd b{padding:0 5px;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c);font-weight:600}.wd i.on{background:var(--c);color:var(--bg)}.wd i.e{color:var(--mut)}.wd i.on.e{color:var(--bg)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px 20px}.kv{font-size:14px;line-height:1.9}.kv div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.kv div>span:first-child{color:var(--mut);min-width:92px}
+.arr{display:grid;grid-template-columns:repeat(8,minmax(38px,1fr));gap:2px;font:500 12.5px/1.15 "IBM Plex Mono",monospace;text-align:center;min-width:340px}.arr div{background:var(--cell);padding:4px 0;border:1px solid var(--line);border-radius:3px;color:var(--pix);height:37px}.arr small{display:block;font-size:11.5px;color:var(--ker)}.arr .d{opacity:.45}.arr .s{background:color-mix(in srgb,var(--ps) 24%,var(--cell));border-color:var(--ps)}.arr .m{background:color-mix(in srgb,var(--ker) 22%,var(--cell));border-color:var(--ker)}.arr .sh{background:color-mix(in srgb,var(--pix) 20%,var(--cell));border-color:var(--pix)}
+main section{padding-block:38px 6px}.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:26px;margin-top:14px}
+.mm{display:flex;height:64px;border:1px solid var(--ink);margin:6px 0 4px}.mm div{display:flex;align-items:center;justify-content:center;text-align:center;font-size:13.5px;line-height:1.15;padding:2px;border-left:1px solid var(--ink);overflow:hidden;background:color-mix(in srgb,var(--c) 26%,var(--bg))}.mm div:first-child{border-left:0}.mm .no{background:none;color:var(--mut)}
+.ad{position:relative;height:20px;font:13px "IBM Plex Mono",monospace;color:var(--mut)}.ad span{position:absolute}.small{font-size:14.5px;color:var(--mut)}
+table.tb{border-collapse:collapse;width:100%;margin-top:16px;font-size:15px}.tb th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 14px 6px 0}.tb td{border-bottom:1px solid var(--line);padding:8px 14px 8px 0;vertical-align:top}
+ol.life{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:24px 34px}.life p,.cor p{margin:0 0 6px;font-size:15.5px;line-height:1.45}
+.go{min-height:36px;font-size:14.5px;padding:0 10px;color:var(--pix);border-color:currentColor;background:none}.go b{font-family:"IBM Plex Mono",monospace;font-weight:600}
+.blk{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:4px 28px;border-top:1px solid var(--line);padding:14px 0}.blk p{margin:0 0 4px}@media(max-width:700px){.blk{grid-template-columns:minmax(0,1fr)}}
+.case{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:6px 28px;border-top:1px solid var(--line);padding:16px 0}@media(max-width:800px){.case{grid-template-columns:minmax(0,1fr)}}.case ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.case li{display:flex;gap:10px;align-items:center;font-size:15px}.case li button{flex:none}.case .r{margin-top:6px}
+.cor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:26px 34px;margin-top:14px}
+.br{display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr) 84px;gap:10px;align-items:center;margin:5px 0;font-size:15px}.br div{height:22px;background:color-mix(in srgb,var(--pix) 70%,var(--bg))}.br b{text-align:right;font-family:"IBM Plex Mono",monospace}@media(max-width:600px){.br{grid-template-columns:minmax(0,120px) minmax(0,1fr) 62px;font-size:14px}h1{font-size:32px}.tb{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}.stack td:before{content:attr(data-l);display:block;font-weight:600;color:var(--mut)}}
+footer{padding-block:34px 50px;font-size:14.5px;color:var(--mut)}[hidden]{display:none!important}
+</style></head><body>
+<header class="w"><h1>Feeders and SRAMs of the five designs</h1><nav id="nav" role="tablist" aria-label="Design"></nav><p id="lead">Loading the cycle models…</p>
+<div class="links" id="links"><a href="#stage" data-s="stage">Animation</a><a href="#map" data-s="map">Memories and ports</a><a href="#life" data-s="life">One job, step by step</a><a href="#blocks" data-s="blocks">Feeder by feeder</a><a href="#tests" data-s="tests">Test cases</a><a href="#corners" data-s="corners">Corner cases</a><a href="#exp" data-s="exp">Where to look in the explorer</a></div></header>
+<div id="stage"><div class="w">
+<div class="bar"><label for="sc">Job</label><select id="sc"></select><span class="cust" id="cust"><label>N <input id="cN" type="number" min="16" max="64" value="20"></label><label>K <input id="cK" type="number" min="2" max="16" value="5"></label><label>input word every <input id="cI" type="number" min="1" max="50" value="1"></label><label>output word every <input id="cO" type="number" min="1" max="50" value="1"> cycles</label><button id="cGo">Run</button></span></div>
+<div id="pin" role="status"><p id="pinT"></p><button id="pinX">close</button></div>
+<div class="bar"><button id="b10" aria-label="Back 10 cycles">−10</button><button id="b1" aria-label="Back one cycle">−1</button><button id="play">Play</button><button id="f1" aria-label="Forward one cycle">+1</button><button id="f10" aria-label="Forward 10 cycles">+10</button><label>Cycle <input id="cyc" type="number" min="0" value="0"></label><label>Speed <select id="spd"><option value="1">1 / s</option><option value="3" selected>3 / s</option><option value="10">10 / s</option><option value="30">30 / s</option></select></label><label>Find <select id="evs"></select></label><button id="eP" aria-label="Previous occurrence">◀</button><button id="eN" aria-label="Next occurrence">▶</button><span class="small" id="evc"></span></div>
+<canvas id="ov" aria-label="Port use over the whole job; click to jump"></canvas><canvas id="lanes" aria-label="Port use around this cycle"></canvas>
+<div class="head"><b id="hc"></b><span id="hs"></span></div><ul id="say" aria-live="off"></ul>
+<div class="mach"><div><div class="box"><p class="t" id="imT"></p><canvas id="im"></canvas></div><div class="box"><p class="t" id="omT"></p><canvas id="om"></canvas></div><p id="hov">Point at a memory word to read its address and contents.</p></div><div id="regs"></div></div>
+</div></div>
+<main class="w"><section id="map"><h2>Memories and ports</h2><div id="mapB"></div></section><section id="life"><h2>One job, step by step</h2><div id="lifeB"></div></section><section id="blocks"><h2>Feeder by feeder</h2><div id="blkB"></div></section><section id="tests"><h2>Test cases</h2><div id="tstB"></div></section><section id="corners"><h2>Corner cases</h2><div id="corB"></div></section><section id="exp"><h2>Where to look in the explorer</h2><div id="expB"></div></section><section id="cmp" hidden></section></main>
+<footer class="w">The animation runs small cycle models written by hand from the Verilog of each branch (tips of 13 and 14 December 2026). No Verilog runs here. Bytes carry their coordinates, not their values. The models were checked against the cycle numbers in the design documents, and in 1,575 runs over N = 16 to 64, K = 2 to 16, batches and stalls every MAC met the right pixel and weight and every output word was complete. A job that runs second in a batch can differ by a few cycles, because its start falls on a different phase.</footer>
+<script src="models.js"></script><script src="content.js"></script><script src="jumps.js"></script><script src="app.js"></script>
+</body></html>

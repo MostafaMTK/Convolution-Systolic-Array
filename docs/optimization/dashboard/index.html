@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>base-optimized: config optimization</title>
+<style>
+:root{--bg:#f7f7f8;--card:#fff;--fg:#1d1d1f;--mut:#6b6b73;--line:rgba(0,0,0,.1);--blue:#2f6fde;--green:#1f8a3b;--red:#cf3a30;--amber:#b7791f;--grey:rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--card:#1d1d20;--fg:#ececef;--mut:#9a9aa3;--line:rgba(255,255,255,.12);--blue:#5b93f0;--green:#3fb860;--red:#f06a60;--amber:#e0a43a;--grey:rgba(255,255,255,.07)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1500px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px}
+h1{font-size:20px;margin:0}
+.live{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}.dot.off{background:var(--red)}
+.grid{display:grid;gap:12px}
+.tiles{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.card h2{font-size:15px;margin:0 0 4px}
+.card h3{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:12px 0 6px}
+.sub{color:var(--mut);font-size:12px;margin:0 0 8px}
+.tile .k{font-size:12px;color:var(--mut)}.tile .v{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums}.tile .s{font-size:12px;color:var(--mut)}
+.bar{height:6px;border-radius:3px;background:var(--grey);margin-top:5px;overflow:hidden;min-width:80px}.bar>i{display:block;height:100%;background:var(--blue)}
+.badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+.b-running,.b-flow,.b-gls,.b-checks{background:color-mix(in srgb,var(--blue) 18%,transparent);color:var(--blue)}
+.b-done,.b-accepted,.b-pass,.b-banked{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green)}
+.b-failed,.b-rejected,.b-fail,.b-error{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red)}
+.b-stopped,.b-screened,.b-waiting{background:color-mix(in srgb,var(--amber) 20%,transparent);color:var(--amber)}
+.b-next,.b-queued,.b-skipped,.b-pending{background:var(--grey);color:var(--mut)}
+.note{display:block;color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:12px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.ok{color:var(--green)}.bad{color:var(--red)}.mut{color:var(--mut)}
+.d{font-size:11px;display:block}
+.stages{display:flex;flex-direction:column;gap:4px}
+.stg{display:grid;grid-template-columns:90px 1fr auto;gap:8px;align-items:baseline;padding:3px 0;border-bottom:1px solid var(--line)}
+.stg:last-child{border:0}
+svg text{fill:var(--mut);font-size:10px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mut)}.legend i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle}
+#err{color:var(--red);font-size:13px;white-space:pre-wrap}
+tr.fb td{background:color-mix(in srgb,var(--green) 7%,transparent)}
+tr.base td{background:var(--grey)}
+.chg{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--mut);display:block;max-width:360px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>base-optimized · config optimization</h1>
+    <span class="live"><span class="dot" id="dot"></span><span id="ago">connecting…</span></span>
+    <span id="err"></span>
+  </header>
+
+  <section class="grid tiles" id="tiles"></section>
+
+  <section class="grid two">
+    <div class="card"><h2>Plan</h2><p class="sub">Stages in order. A stage's status comes from its runs' logs; “next” means not started.</p><div class="stages" id="stages"></div></div>
+    <div class="card"><h2>Resources</h2>
+      <div class="legend"><span><i style="background:var(--blue)"></i>CPU (cores busy)</span><span><i style="background:var(--amber)"></i>RAM used (GB)</span><span><i style="background:var(--red)"></i>swap used (GB)</span></div>
+      <div id="chart"></div>
+      <h3>Lowest free RAM per batch (from batch-mem.log, every 30 s)</h3>
+      <div class="scroll"><table><thead><tr><th>Batch</th><th>Started</th><th class="n">Lowest free</th><th class="n">Samples</th></tr></thead><tbody id="mem"></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Running now</h2>
+    <p class="sub">Screening = LibreLane to step 56, then GLS. Finish = resume from step 57 to the end (76) and the signoff checks. Progress and time left use the baseline run's step times, scaled by this run's speed so far.</p>
+    <div class="scroll"><table><thead><tr><th>Config</th><th>What it changes</th><th>Part</th><th>Step</th><th class="n">In step</th><th class="n">Total</th><th style="min-width:150px">Progress</th><th>GLS</th></tr></thead><tbody id="run"></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Best configs so far, against the baseline</h2>
+    <p class="sub">Ranked by T·A·E among configs that pass every check done so far (gate checks at step 56, GLS, and signoff if it has run). <b>FB</b> marks the banked clock-only fallback. Effective period = CLOCK_PERIOD − setup WS (nom_tt).</p>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Config</th><th class="n">Clock</th><th class="n">Setup WS nom_tt</th><th class="n">Eff. period</th><th class="n">Time ms</th><th class="n">Area mm²</th><th class="n">Power mW</th><th class="n">Energy µJ</th><th class="n">T·A·E</th><th>Gates</th><th>GLS</th><th>Signoff</th></tr></thead><tbody id="best"></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Every config tried</h2>
+    <div class="scroll"><table><thead><tr><th>Config</th><th>Stage</th><th>Changes from config.json</th><th>Status</th><th>Reason / note</th><th class="n">Eff. ns</th><th class="n">T·A·E</th><th>Log</th></tr></thead><tbody id="tried"></tbody></table></div>
+  </section>
+
+  <section class="grid two">
+    <div class="card"><h2>Recent events and errors</h2><div class="scroll"><table><thead><tr><th>Time</th><th>Event</th><th>Log</th></tr></thead><tbody id="events"></tbody></table></div></div>
+    <div class="card"><h2>Decisions</h2><div class="scroll"><table><thead><tr><th>Time</th><th>Decision</th></tr></thead><tbody id="dec"></tbody></table></div></div>
+  </section>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const NA = 'not available yet';
+const hms = (s) => { if (s == null) return '—'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m ${String(x).padStart(2, '0')}s` : `${x}s`; };
+const gb = (mb) => (mb / 1024).toFixed(1);
+const clock = (t) => t ? new Date(t * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+const badge = (s, text) => el('span', 'badge b-' + String(s).toLowerCase(), text || s);
+const empty = (tb, n, text) => { const tr = el('tr'); const td = el('td', 'note', text); td.colSpan = n; tr.append(td); tb.append(tr); };
+let last = 0, timer;
+
+function tiles(st) {
+  const t = $('tiles'); t.replaceChildren(); const s = st.system;
+  const cpu = st.history.length ? st.history[st.history.length - 1].cpu_cores : null;
+  const used = s.ram_total_mb - s.ram_free_mb;
+  const dl = st.deadline ? new Date(st.deadline) : null;
+  [
+    ['Now', st.current ? st.current.title : (st.stages.length ? 'all stages done' : NA), st.current ? st.current.status : '', null],
+    ['Elapsed', st.elapsed_s != null ? hms(st.elapsed_s) : NA, st.started ? 'since ' + clock(st.started) : '', null],
+    ['Time left (estimate)', st.left_s != null ? hms(st.left_s) : NA, (st.left_known ? '' : 'a run has no speed sample yet · ') + `GLS ${st.gls_measured ? 'measured' : 'assumed'} ${hms(st.gls_avg_s)}`, null],
+    ['Deadline', dl ? dl.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : NA, dl ? hms((dl - Date.now()) / 1000) + ' from now' : '', null],
+    ['CPU busy', cpu != null ? cpu.toFixed(1) : NA, `of ${s.cores} cores · load ${s.load.join(' ')}`, cpu != null ? cpu / s.cores : null],
+    ['RAM used', `${gb(used)} GB`, `${gb(s.ram_free_mb)} GB free of ${gb(s.ram_total_mb)}`, used / s.ram_total_mb],
+    ['Swap used', `${gb(s.swap_used_mb)} GB`, `of ${gb(s.swap_total_mb)} GB`, s.swap_total_mb ? s.swap_used_mb / s.swap_total_mb : null],
+    ['Disk free', `${s.disk_free_gb} GB`, `${s.disk_used_gb} GB used (WSL)`, null],
+  ].forEach(([k, v, sub, frac]) => {
+    const c = el('div', 'card tile'); c.append(el('div', 'k', k), el('div', 'v', v), el('div', 's', sub));
+    if (frac != null) { const b = el('div', 'bar'); const i = el('i'); i.style.width = Math.min(100, frac * 100) + '%'; if (frac > .85) i.style.background = 'var(--red)'; b.append(i); c.append(b); }
+    t.append(c);
+  });
+}
+
+function stages(st) {
+  const r = $('stages'); r.replaceChildren();
+  if (st.plan_error) r.append(el('p', 'sub', st.plan_error));
+  st.stages.forEach((s) => {
+    const row = el('div', 'stg'); row.append(badge(s.status));
+    const mid = el('div'); mid.append(el('b', null, s.title));
+    if (s.items.length) mid.append(el('span', 'note mono', s.items.map((i) => `${i.name}${i.kind !== 'screen' ? ' (' + i.kind + ')' : ''}: ${i.phase}`).join(' · ')));
+    if (s.note) mid.append(el('span', 'note', s.note));
+    row.append(mid, el('span', 'note', s.status === 'next' && s.est_min ? `≈ ${s.est_min} min` : ''));
+    r.append(row);
+  });
+}
+
+function chart(st) {
+  const box = $('chart'), w = Math.max(280, box.clientWidth), h = 160, p = { l: 30, r: 34, t: 8, b: 18 };
+  const H = st.history; box.replaceChildren();
+  if (H.length < 2) { box.append(el('p', 'sub', 'Collecting samples (every 5 s, last 2 h)…')); return; }
+  const t0 = H[0].t, t1 = H[H.length - 1].t, ramMax = st.system.ram_total_mb / 1024, cores = st.system.cores;
+  const x = (t) => p.l + (w - p.l - p.r) * (t - t0) / Math.max(1, t1 - t0);
+  const yc = (v) => h - p.b - (h - p.t - p.b) * v / cores, yr = (v) => h - p.b - (h - p.t - p.b) * v / ramMax;
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', w); svg.setAttribute('height', h);
+  const add = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; };
+  [0, .5, 1].forEach((f) => {
+    add('line', { x1: p.l, x2: w - p.r, y1: yc(cores * f), y2: yc(cores * f), stroke: 'var(--line)' });
+    add('text', { x: p.l - 4, y: yc(cores * f) + 3, 'text-anchor': 'end' }).textContent = (cores * f).toFixed(0);
+    add('text', { x: w - p.r + 4, y: yr(ramMax * f) + 3 }).textContent = (ramMax * f).toFixed(0) + 'G';
+  });
+  add('text', { x: p.l, y: h - 4 }).textContent = new Date(t0 * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  add('text', { x: w - p.r, y: h - 4, 'text-anchor': 'end' }).textContent = 'now';
+  const line = (f, y, color) => add('path', { d: H.map((r, i) => (i ? 'L' : 'M') + x(r.t).toFixed(1) + ',' + y(f(r)).toFixed(1)).join(''), fill: 'none', stroke: color, 'stroke-width': 1.6 });
+  line((r) => r.cpu_cores, yc, 'var(--blue)'); line((r) => r.ram_used_mb / 1024, yr, 'var(--amber)'); line((r) => r.swap_used_mb / 1024, yr, 'var(--red)');
+  box.append(svg);
+}
+
+function mem(st) {
+  const tb = $('mem'); tb.replaceChildren();
+  if (!st.batch_mem.length) return empty(tb, 4, NA);
+  [...st.batch_mem].reverse().forEach((b) => {
+    const tr = el('tr'); const low = b.min_free_mb;
+    tr.append(el('td', 'mono', b.batch), el('td', null, clock(Date.parse(b.start) / 1000)),
+      el('td', 'n ' + (low != null && low < 2048 ? 'bad' : ''), low != null ? gb(low) + ' GB' : NA), el('td', 'n', b.samples));
+    tb.append(tr);
+  });
+}
+
+function running(st) {
+  const tb = $('run'); tb.replaceChildren();
+  if (!st.running.length) return empty(tb, 8, 'Nothing running');
+  st.running.forEach((r) => {
+    const tr = el('tr');
+    const nm = el('td'); nm.append(el('b', null, r.name), el('span', 'note mono', r.log));
+    const ch = el('td'); (r.changes.length ? r.changes : ['no change (baseline config)']).forEach((c) => ch.append(el('span', 'chg', c)));
+    const part = el('td'); part.append(badge(r.phase, { flow: 'LibreLane', waiting: 'waiting for RAM gate', gls: 'GLS', checks: 'final checks', stopped: 'stopped' }[r.phase] || r.phase), el('span', 'note', r.kind));
+    if (r.error) part.append(el('span', 'note bad', r.error));
+    const step = el('td', 'mono');
+    if (r.step) { step.textContent = `${r.step.num} / ${r.step.of}`; step.append(el('span', 'note', r.step.name + (r.step.done ? ' (last finished)' : ''))); } else step.textContent = NA;
+    const inStep = el('td', 'n', r.step && r.step.seconds != null ? hms(r.step.seconds) : '—');
+    if (r.step && r.step.base_seconds) inStep.append(el('span', 'note', 'baseline ' + hms(r.step.base_seconds)));
+    const tot = el('td', 'n', hms(r.elapsed));
+    const pr = el('td'); const b = el('div', 'bar'); const f = el('i'); f.style.width = Math.round(100 * r.progress) + '%'; b.append(f);
+    pr.append(el('span', 'mono', Math.round(100 * r.progress) + '%'), b, el('span', 'note', r.remaining_s != null ? '≈ ' + hms(r.remaining_s) + ' left' : 'time left ' + NA));
+    const g = el('td');
+    if (r.gls) {
+      const x = r.gls; g.append(el('span', 'mono', `${x.suite ? x.suite + (x.test ? ' · ' + x.test : '') : (x.result ? 'done' : 'starting')}`));
+      g.append(el('span', 'note', `passed ${x.passed} · failed ${x.failed.length} · simulated ${x.done} of ${x.total}`));
+      g.append(el('span', 'note', x.suites.map((s) => `${s.name} ${s.state === 'done' ? s.passed + '/' + s.count : s.state === 'running' ? s.simulated + '/' + s.count + ' sim.' : '–/' + s.count}`).join(' · ')));
+      if (x.failed.length) g.append(el('span', 'note bad', x.failed.join(', ')));
+    } else g.append(el('span', 'note', r.kind === 'screen' ? 'after step 56' : '—'));
+    tr.append(nm, ch, part, step, inStep, tot, pr, g); tb.append(tr);
+  });
+}
+
+const fmtPct = (v) => v == null ? '' : (v > 0 ? '+' : '') + v.toFixed(1) + ' %';
+function cellPct(val, p, lowerBetter = true, digits = 3) {
+  const td = el('td', 'n', val == null ? NA : Number(val).toFixed(digits));
+  if (p != null) td.append(el('span', 'd ' + (p === 0 ? 'mut' : (p < 0) === lowerBetter ? 'ok' : 'bad'), fmtPct(p)));
+  return td;
+}
+function best(st) {
+  const tb = $('best'); tb.replaceChildren(); const b = st.baseline;
+  if (b) {
+    const tr = el('tr', 'base');
+    tr.append(el('td', null, '—'), (() => { const td = el('td'); td.append(el('b', null, 'baseline'), el('span', 'chg', 'config.json, CLOCK_PERIOD 25 (issue #1 run)')); return td; })(),
+      el('td', 'n', b.period), el('td', 'n', b.ws_nom_tt.toFixed(3)), el('td', 'n', b.eff_ns.toFixed(3)), el('td', 'n', b.time_ms.toFixed(4)), el('td', 'n', b.area_mm2.toFixed(4)),
+      el('td', 'n', b.power_mW.toFixed(3)), el('td', 'n', b.energy_uJ.toFixed(3)), el('td', 'n', '1.000'), el('td', null, b.gates), el('td', null, b.gls), el('td', null, 'PASS (issue #1)'));
+    tb.append(tr);
+  }
+  if (!st.best.length) return empty(tb, 13, 'No config has passed its checks yet: ' + NA);
+  st.best.forEach((r, i) => {
+    const fb = r.name === st.fallback; const tr = el('tr', fb ? 'fb' : '');
+    const nm = el('td'); nm.append(el('b', null, r.name + ' ')); if (fb) nm.append(badge('banked', 'FB · safe fallback'));
+    (r.changes.length ? r.changes : ['no change']).forEach((c) => nm.append(el('span', 'chg', c)));
+    const so = el('td'); so.append(badge(r.signoff === '-' ? 'pending' : r.signoff, r.signoff === '-' ? 'not run yet' : r.signoff));
+    tr.append(el('td', null, i < 3 && st.best.indexOf(r) < 3 ? String(i + 1) : '—'), nm, el('td', 'n', r.period),
+      el('td', 'n', r.ws_nom_tt.toFixed(3)), cellPct(r.eff_ns, r.eff_ns_pct), cellPct(r.time_ms, r.time_ms_pct, true, 4), cellPct(r.area_mm2, r.area_mm2_pct, true, 4),
+      cellPct(r.power_mW, r.power_mW_pct), cellPct(r.energy_uJ, r.energy_uJ_pct), cellPct(r.TAE, r.TAE_pct, true, 4),
+      (() => { const td = el('td'); td.append(badge(r.gates === 'ok' ? 'pass' : 'fail', r.gates)); td.append(el('span', 'note', `hold WS tt ${r.hold_ws_tt} · slew ${r.slew_vio_tt} · cap ${r.cap_vio_tt}`)); return td; })(),
+      (() => { const td = el('td'); td.append(badge(r.gls)); td.append(el('span', 'note', r.cycles + ' cycles')); return td; })(), so);
+    tb.append(tr);
+  });
+}
+
+function tried(st) {
+  const tb = $('tried'); tb.replaceChildren();
+  if (!st.tried.length) return empty(tb, 8, 'None yet');
+  st.tried.forEach((t) => {
+    const tr = el('tr'); const ch = el('td'); (t.changes.length ? t.changes : ['no change']).forEach((c) => ch.append(el('span', 'chg', c)));
+    const s = el('td'); s.append(badge(t.status));
+    tr.append(el('td', null, t.name), el('td', 'note', t.stage), ch, s, el('td', t.status === 'failed' || t.status === 'rejected' ? 'bad' : '', t.reason),
+      el('td', 'n', t.eff_ns != null ? t.eff_ns.toFixed(3) : '—'), el('td', 'n ' + (t.TAE_pct == null ? '' : t.TAE_pct < 0 ? 'ok' : 'bad'), t.TAE_pct == null ? '—' : fmtPct(t.TAE_pct)), el('td', 'mono', t.log));
+    tb.append(tr);
+  });
+}
+
+function events(st) {
+  const tb = $('events'); tb.replaceChildren();
+  if (!st.events.length) return empty(tb, 3, 'None yet');
+  st.events.forEach((e) => {
+    const tr = el('tr'); const tx = el('td', e.level === 'error' ? 'bad' : '', e.text);
+    tr.append(el('td', 'mono', clock(e.t)), tx, el('td', 'mono', e.log || '')); tb.append(tr);
+  });
+  const db = $('dec'); db.replaceChildren();
+  if (!st.decisions.length) return empty(db, 2, 'None yet');
+  [...st.decisions].reverse().forEach((d) => { const tr = el('tr'); tr.append(el('td', 'mono', clock(Date.parse(d.t) / 1000)), el('td', null, d.text)); db.append(tr); });
+}
+
+async function tick() {
+  clearTimeout(timer);
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' }); const st = await res.json();
+    if (st.error) throw new Error(st.error + '\n' + (st.trace || ''));
+    last = Date.now(); $('err').textContent = ''; $('dot').className = 'dot';
+    tiles(st); stages(st); chart(st); mem(st); running(st); best(st); tried(st); events(st);
+  } catch (e) { $('dot').className = 'dot off'; $('err').textContent = 'Dashboard server: ' + e.message; }
+  timer = setTimeout(tick, 5000);
+}
+setInterval(() => { if (last) $('ago').textContent = `live · updated ${Math.round((Date.now() - last) / 1000)} s ago · every 5 s`; }, 1000);
+addEventListener('resize', () => last && tick());
+tick();
+</script>
+</body>
+</html>
