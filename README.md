@@ -1,87 +1,86 @@
-# Convolution-Systolic-Array
+# Convolution Systolic Array
 
-CMPG307 VLSI course project, Fall 2026, team T01: a convolution accelerator built around an 8 × 8 output-stationary
-systolic array, from Verilog to GDS in sky130A with LibreLane 3.0.14.
+A small chip that does image convolution. We wrote it in Verilog and took it all the way to a final layout (GDS) on sky130, for our VLSI course (CMPG307, Fall 2026, team T01).
 
-- **Design document:** [docs/design.md](docs/design.md)
-- **Submitted version:** tag [`submission`](../../tree/submission) (commit e305979, sent as `T01.zip` on 20 Dec 2026).
-  `main` holds the same design plus documentation added after the deadline.
-- **Interactive pages:** [docs/pages/](docs/pages/), including the
-  [design discussion guide](https://claude.ai/artifact/V1kP4QrJru8LjsQ9iMqRtm) and the
-  [explorer](https://claude.ai/artifact/U6aPoB65oz98cVQmkB7q1H)
+You give it an N×N image (up to 64×64) and a K×K kernel (up to 16×16), and it sends back the filtered image. Inside there's an 8×8 grid of small multiply-and-add units (PEs), so it works on 64 output pixels at the same time.
+
+## See it running
+
+This is the actual design going cycle by cycle. Click it to open the explorer and play with it yourself, no install needed. You can switch between the 5 designs we tried, click any block to see what it's doing, and look at the Verilog behind it
+
+[![the explorer, stepping through the 8x8 array](docs/images/explorer.gif)](https://claude.ai/artifact/U6aPoB65oz98cVQmkB7q1H)
+
+If you're new to this stuff start with the lesson instead. It starts from "what is a word?" and builds up to a full job, following every pixel from the input to the RAMs to the array and back out
+
+[![the lesson, following a job through the RAMs and feeders](docs/images/base-lesson.gif)](https://claude.ai/artifact/AvPLQvvnEAai2cV5vCPMiU)
+
+(GitHub can't run these inside the readme so the gifs are just previews, click them for the real thing)
+
+## How it works
+
+- each PE owns one output pixel and keeps adding to it until the whole kernel is done, then the results move up and out from the top. This is called output stationary
+- weights come in from the top and move down, pixels come in from the right and move left
+- since every PE just keeps accumulating, a 16×16 kernel works the same way as a 3×3 one, it only takes longer. No splitting needed
+- each PE also keeps a copy of the pixel from the PE below it, so the next kernel row can start right away. This one small register cut around 30% of the cycles
+- the image keeps loading while the array is computing, so we only store 24 rows at a time and the whole chip needs just 3 KB of SRAM
+
+The full story, with what we tried and what didn't work, is in the [design doc](docs/design.md).
 
 ## Results
 
-| | Base (graded design) | Overlapped jobs (bonus) |
+We have two versions. The base one is the main design, and the overlapped one is the bonus: it can take a new job while still working on the current one.
+
+| | Base | Overlapped (bonus) |
 |---|---|---|
-| Clock period (set / effective) | 11.5 ns / 9.64 ns | 25 ns / 17.37 ns |
-| Reference batch (`tests/ref`) | 15,762 cycles, **0.152 ms** | 22,347 cycles |
-| Area (standard cells + macros) | **1.221 mm²** | 1.655 mm² |
+| Clock we set | 11.5 ns | 25 ns |
+| Fastest it could go | 9.64 ns | 17.37 ns |
+| Cycles on the reference test | 15,762 | 22,347 |
+| Area | 1.221 mm² | 1.655 mm² |
 | Power | 41.58 mW | 26.58 mW |
-| Energy | **6.32 µJ** | |
 | SRAM | 3 KB | 6 KB |
-| Signoff | DRC, LVS, XOR, antenna: 0; no setup or hold violation at the typical corner | the same |
 
-Time × area × energy of the base is 37.0 % below the team's first 25 ns run. Both netlists pass every course test in
-gate-level simulation with Icarus 12.0.
+For the base that's 0.152 ms and 6.32 µJ for the whole reference test.
 
-## Two versions
+Both pass DRC, LVS, XOR and antenna checks with 0 errors, and both pass all the course tests on the final netlist too. Timing is clean at the typical corner, which is the one we were graded on. The slow corner doesn't meet it at this clock, details are in the design doc.
 
-| | Base | Overlapped jobs |
-|---|---|---|
-| RTL file list | `rtl/files.f` | `rtl/files_overlapped.f` (sources in `rtl/overlapped/`) |
-| Flow configuration | `config/config.json` | `config/config_overlapped.json` |
-| Final run | `final/` | `final_overlapped/` |
+And yes the bonus is slower than the base. It's built on our first design, and the optimizations we did later ended up saving more than overlapping did.
 
-Both have the top module `conv_accel` with the same ports, and share the testbench, the tests and `config/lib/`.
+## Running it
 
-## Layout
-
-| Path | Content |
-|---|---|
-| `rtl/` | RTL, Verilog-2005 |
-| `tb/`, `tests/` | testbench; public, team and reference tests |
-| `model/gold.py`, `scripts/check.py` | gold model and checker from the course kit |
-| `config/`, `config/lib/` | LibreLane configurations; fixed copies of the SRAM `.lib` files |
-| `final/`, `final_overlapped/` | signed-off results: netlists, layout, timing, `metrics.json` |
-| `scripts/` | simulation, flow and CI helpers |
-| `docs/design.md` | design document |
-| `docs/pages/` | interactive pages: explorer, discussion guide, base-design lesson and more |
-| `docs/optimization/` | how the flow settings were chosen: plan, results of all 44 runs, baseline |
-| `verification/` | hard, random and aimed tests beyond the course tests, internal checks, review report |
-
-## Commands (from the repository root)
+You need Icarus Verilog 12. From the repo root:
 
 ```bash
-scripts/sim.sh rtl tests/public              # RTL simulation, base
-scripts/sim.sh gls tests/public              # gate-level simulation of final/
-scripts/sim.sh rtl tests/public overlapped   # the same two for the overlapped version
-scripts/sim.sh gls tests/public overlapped
-librelane config/config.json                 # full flow, base
-librelane config/config_overlapped.json      # full flow, overlapped
+scripts/sim.sh rtl tests/public              # simulate the base
+scripts/sim.sh gls tests/public              # same tests on the final netlist
+scripts/sim.sh rtl tests/public overlapped   # add "overlapped" for the bonus version
 ```
 
-Simulation needs Icarus Verilog 12.0 (`/usr/bin/iverilog`), outside the LibreLane `nix-shell`. `sim.sh` hides the
-SRAM model's read/write messages; read the raw `vvp` output to see them. The extra tests are described in
-[verification/README.md](verification/README.md).
+To build the layout again (takes a few hours) you need LibreLane 3.0.14:
 
-## Branches
+```bash
+librelane config/config.json
+librelane config/config_overlapped.json
+```
 
-| Branch or tag | Content |
+## What's where
+
+| Folder | What's in it |
 |---|---|
-| `main` | the submitted design and its documentation |
-| tag `submission` | exactly what was submitted |
-| `base` | the team's first design (output-stationary, 6 KB SRAM); the overlapped version extends it |
-| `base-optimized`, `pipeline`, `weight-stationary`, `ws-optimized` | the other designs the team built and compared |
-| `archive/*-final` | the same designs with the `final/` of their full flow runs |
-| `archive/faq-rep` | the optimization plan as it was revised after the FAQ of 15 and 16 Dec |
-| `reports` | the first optimization plan |
+| `rtl/` | the Verilog, bonus version is in `rtl/overlapped/` |
+| `tb/`, `tests/` | testbench and tests |
+| `config/` | LibreLane settings |
+| `final/`, `final_overlapped/` | final layouts, netlists and reports |
+| `model/`, `scripts/` | the gold model we check against, and helper scripts |
+| `verification/` | extra tests we wrote on top of the course ones ([more here](verification/README.md)) |
+| `docs/` | design doc, [all the interactive pages](docs/pages/), and [how we picked the flow settings](docs/optimization/) |
+
+The other designs we built are on their own branches: `base`, `base-optimized`, `pipeline`, `weight-stationary` and `ws-optimized`. The `archive/` branches are older versions and their full runs.
+
+What we submitted is the [`submission`](../../tree/submission) tag (a756808). `main` is the same design, just with more docs.
 
 ## Team
 
-| Member | Part |
-|---|---|
-| Mostafa Mohammed | Input side |
-| Abdulrahman Jalal | Controller and compute core |
-| Moslem Ahmed | Feeders and RAMs |
-| Mariam Sameh | Output side |
+- Mostafa Mohammed: input side
+- Abdulrahman Jalal: controller and compute core
+- Moslem Ahmed: feeders and RAMs
+- Mariam Sameh: output side

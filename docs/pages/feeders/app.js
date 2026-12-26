@@ -227,7 +227,7 @@ function text() {
   $('blkB').innerHTML = X.blocks.map(b => `<div class="blk"><h3>${b[0]}</h3><div>${b.slice(1).map(p => `<p>${p}</p>`).join('')}</div></div>`).join('');
   $('tstB').innerHTML = X.tests.map(c => `<div class="case"><div><h3>${SC[c[0]].n}</h3><p class="small">${SC[c[0]].d}. Ends at cycle ${LENS[des + '|' + c[0]].toLocaleString('en')}.</p><p>${c[1]}</p></div><ul>${c[2].map(q => `<li>${btn(q, 'Cycle')}<span>${q[3]}</span></li>`).join('')}</ul></div>`).join('');
   $('corB').innerHTML = `<div class="cor">${X.corners.map((c, i) => `<div><h3>${c[0]}</h3><p>${c[1]}</p>${btn(c[2])}</div>`).join('')}</div>`;
-  const u = 'https://claude.ai/artifact/U6aPoB65oz98cVQmkB7q1H' + X.ex.link;
+  const u = '../explorer/index.html' + X.ex.link;
   $('expB').innerHTML = `<p>Your conv_accel explorer shows the same moments on the real RTL, with the code lines next to them. <a href="${u}" style="color:var(--pix)">Open it on this design</a>, pick the job, and type the cycle.</p>` + stack(['Job', 'Tab and unit', 'Cycle', 'What to see'], X.ex.rows.map(r => [r[0], r[1], r[2] === null ? 'its “Show me” button' : `<b class="mono">${r[2]}</b>`, r[3]]));
 }
 let cmpDone = false;

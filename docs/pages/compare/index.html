@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Feeders and RAMs compared</title>
-<meta name="claude:search" content="A dark, scrollable three-column comparison of the feeders and RAMs in three designs of an 8 by 8 convolution accelerator: base, pipeline and base-optimized, side by side. Each section shows one topic, such as RAM layout, image rows, pixel feeders, weight feeder, port priority and output RAM, with diagrams, the Verilog line that differs and a tag for what is the same or changed. Speaking notes can be switched on for presenting.">
+<meta name="description" content="A dark, scrollable three-column comparison of the feeders and RAMs in three designs of an 8 by 8 convolution accelerator: base, pipeline and base-optimized, side by side. Each section shows one topic, such as RAM layout, image rows, pixel feeders, weight feeder, port priority and output RAM, with diagrams, the Verilog line that differs and a tag for what is the same or changed. Speaking notes can be switched on for presenting.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:dark;--bg:#0a0f1f;--s9:#0f1530;--s85:#141b3a;--s8:#1a2348;--s7:#26315f;--s6:#3a4679;--s4:#98a3cf;--s3:#b3bbdd;--ink:#e4e8f7;--ctl:#e7a83c;--mem:#d46ba8;--dp:#45c4e6;--out:#5fcf8c;--wt:#c9a3e8;--img:#7f9fd8;--job2:#e9b872;--mono:"IBM Plex Mono",ui-monospace,monospace}
@@ -47,7 +47,7 @@ footer{padding-block:34px 60px;color:var(--s4);font-size:15px}footer p{max-width
 </style></head><body>
 <div class="w hero"><h1>Feeders and RAMs in the three designs</h1>
 <p>One topic per section, always in the same order: base, pipeline, base-optimized. An orange frame marks a change from the base.</p>
-<div class="bar"><label><input type="checkbox" id="notes">Show my speaking notes</label><a href="https://claude.ai/artifact/AvPLQvvnEAai2cV5vCPMiU">Open the simulation</a></div></div>
+<div class="bar"><label><input type="checkbox" id="notes">Show my speaking notes</label><a href="../base-lesson/index.html">Open the simulation</a></div></div>
 <div class="hd"><div class="w"><nav id="nav" aria-label="Topics"></nav><div class="c3 names"><div><b>Base</b><span>Load, then compute, then send</span></div><div><b>Pipeline</b><span>Up to 3 jobs overlap</span></div><div><b>Base-optimized</b><span>Image streams in during compute</span></div></div></div></div>
 <main class="w" id="m"></main>
 <footer class="w"><p>Cycle numbers come from the cycle model behind the simulation, with a host that never stalls. “In the simulation” cycles are for N = 16, K = 3 (job 1 in the pipeline, with job 2 at its preset N = 16, K = 5). Code lines are from the branches main, pipeline and base-optimized. All divisions drop the rest.</p></footer>

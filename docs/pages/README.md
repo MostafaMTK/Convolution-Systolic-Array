@@ -1,16 +1,16 @@
 # Interactive pages
 
-Pages the team used to understand, compare and present the designs. Each one is a plain web page; the first three
-are also published online.
+Pages the team used to understand, compare and present the designs. Each one is a plain web page.
+The explorer and the base lesson are also online, linked from the [main README](../../README.md).
 
-| Page | Online | What it shows |
-|---|---|---|
-| [`explorer/`](explorer/) | [conv_accel explorer](https://claude.ai/artifact/U6aPoB65oz98cVQmkB7q1H) | the five team designs: array view, memory view and the RTL of each block |
-| [`discussion/`](discussion/) | [Design discussion guide](https://claude.ai/artifact/V1kP4QrJru8LjsQ9iMqRtm) | both submitted versions, top level first, then every module with a diagram and its code, and 73 likely TA questions with answers |
-| [`base-lesson/`](base-lesson/) | [Feeders, RAMs and the PE array](https://claude.ai/artifact/AvPLQvvnEAai2cV5vCPMiU) | lesson on the first (base) design: feeders, RAMs and PE array with a cycle simulation, then what changes in the pipeline and base-optimized designs |
-| [`feeders/`](feeders/) | | feeders and SRAMs of all five team designs, with cycle models |
-| [`compare/`](compare/) | | feeders and RAMs of base, pipeline and base-optimized, in three columns |
-| [`systolic-array-part1.html`](systolic-array-part1.html) | | part 1: the 8 × 8 systolic array, configurable |
+| Page | What it shows |
+|---|---|
+| [`explorer/`](explorer/) | the five team designs: array view, memory view and the RTL of each block |
+| [`discussion/`](discussion/) | both submitted versions, top level first, then every module with a diagram and its code, and 73 likely TA questions with answers |
+| [`base-lesson/`](base-lesson/) | lesson on the first (base) design: feeders, RAMs and PE array with a cycle simulation, then what changes in the pipeline and base-optimized designs |
+| [`feeders/`](feeders/) | feeders and SRAMs of all five team designs, with cycle models |
+| [`compare/`](compare/) | feeders and RAMs of base, pipeline and base-optimized, in three columns |
+| [`systolic-array-part1.html`](systolic-array-part1.html) | part 1: the 8 × 8 systolic array, configurable |
 
 ## Opening them locally
 

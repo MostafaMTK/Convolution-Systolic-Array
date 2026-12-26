@@ -79,7 +79,7 @@ Target: minimize T × A × E. Predicted −8 to −10 %, best case −15 %, most
 ## 5. Prepared setup
 
 - WSL distro **Ubuntu-VLSI**, 24 cores, 15 GB RAM + 4 GB swap, about 930 GB free inside the distro and 393 GB on C:.
-- Clone `~/opt-base-optimized`, branch `opt` at 1ad61d0. A hook blocks pushing. No runs in it yet.
+- Clone `~/opt-base-optimized`, branch `opt` at cacfbbf. A hook blocks pushing. No runs in it yet.
 - Stage-1 configs are ready: `config/opt-p23.json`, `opt-p21_5.json`, `opt-p20.json`. Each differs from
   `config.json` only in CLOCK_PERIOD.
 - Baseline run: `~/csa/config/runs/local`. **Do not delete it**: the collector and `make_config.py` read it.
@@ -131,10 +131,10 @@ at most 1 screening run beside a `finish.sh`.
 
 | Worktree | Branch → target | Commits |
 |---|---|---|
-| `~/wt-bo` | `faq-bo` → `base-optimized` | 8554df4, 1ad61d0 |
-| `~/wt-rep` | `faq-rep` → `reports` | bd5301a, 1fa687e |
+| `~/wt-bo` | `faq-bo` → `base-optimized` | dbdb2cf, cacfbbf |
+| `~/wt-rep` | `faq-rep` → `reports` | 8de5ef7, f905d4e |
 
-`~/csa` also has a local-only `final/` commit, 2a6fab9 (the issue #1 run), on top of 8554df4. It must not be pushed. The
+`~/csa` also has a local-only `final/` commit, 834a4cb (the issue #1 run), on top of dbdb2cf. It must not be pushed. The
 optimized run will replace that `final/`.
 
 ## 9. Open
@@ -145,7 +145,7 @@ optimized run will replace that `final/`.
 - `docs/design.md` still has TODO (team) sections: bonus, who did what, review of the decisions.
 - Re-check the FAQ on Drive before submitting.
 
-## 10. Practical notes for Claude
+## 10. Practical notes
 
 - Run WSL commands by writing a script file and calling
   `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-VLSI -- bash /mnt/c/.../script.sh` from Git Bash. Inline `$`, pipes and quotes

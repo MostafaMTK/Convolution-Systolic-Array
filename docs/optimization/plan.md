@@ -383,7 +383,7 @@ knobs move the path delays.
 
 ## 6. Running it on this PC (prepared in `~/opt-base-optimized/opt/`)
 
-- Clone `~/opt-base-optimized` (branch `opt` at 1ad61d0: the pushed head 44724f4 plus two unpushed
+- Clone `~/opt-base-optimized` (branch `opt` at cacfbbf: the pushed head 6bedbb7 plus two unpushed
   commits that change only `docs/design.md` and `scripts/sim.sh`; pushing from it is blocked by a hook).
   Candidate configs are `config/opt-<name>.json` = the original plus overrides, next to the original so `dir::`
   paths resolve.
