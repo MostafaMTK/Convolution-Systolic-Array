@@ -8,11 +8,11 @@ You give it an N×N image (up to 64×64) and a K×K kernel (up to 16×16), and i
 
 This is the actual design going cycle by cycle. Click it to open the explorer and play with it yourself, no install needed. You can switch between the 5 designs we tried, click any block to see what it's doing, and look at the Verilog behind it
 
-[![the explorer, stepping through the 8x8 array](docs/images/explorer.gif)](https://claude.ai/artifact/U6aPoB65oz98cVQmkB7q1H)
+[![the explorer, stepping through the 8x8 array](docs/images/explorer.gif)](https://moslemahmed1.github.io/conv-accel-explorer/explorer/)
 
 If you're new to this stuff start with the lesson instead. It starts from "what is a word?" and builds up to a full job, following every pixel from the input to the RAMs to the array and back out
 
-[![the lesson, following a job through the RAMs and feeders](docs/images/base-lesson.gif)](https://claude.ai/artifact/AvPLQvvnEAai2cV5vCPMiU)
+[![the lesson, following a job through the RAMs and feeders](docs/images/base-lesson.gif)](https://moslemahmed1.github.io/conv-accel-explorer/lesson/)
 
 (GitHub can't run these inside the readme so the gifs are just previews, click them for the real thing)
 
