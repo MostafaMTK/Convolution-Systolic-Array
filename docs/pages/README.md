@@ -1,13 +1,13 @@
 # Interactive pages
 
 Pages the team used to understand, compare and present the designs. Each one is a plain web page.
-The explorer and the base lesson are also online, linked from the [main README](../../README.md).
+Two of them are online, nothing to install: [explorer](https://moslemahmed1.github.io/conv-accel-explorer/explorer/) and [base lesson](https://moslemahmed1.github.io/conv-accel-explorer/lesson/).
 
 | Page | What it shows |
 |---|---|
-| [`explorer/`](explorer/) | the five team designs: array view, memory view and the RTL of each block |
+| [`explorer/`](explorer/) ([open it](https://moslemahmed1.github.io/conv-accel-explorer/explorer/)) | the five team designs: array view, memory view and the RTL of each block |
 | [`discussion/`](discussion/) | both submitted versions, top level first, then every module with a diagram and its code, and 73 likely TA questions with answers |
-| [`base-lesson/`](base-lesson/) | lesson on the first (base) design: feeders, RAMs and PE array with a cycle simulation, then what changes in the pipeline and base-optimized designs |
+| [`base-lesson/`](base-lesson/) ([open it](https://moslemahmed1.github.io/conv-accel-explorer/lesson/)) | lesson on the first (base) design: feeders, RAMs and PE array with a cycle simulation, then what changes in the pipeline and base-optimized designs |
 | [`feeders/`](feeders/) | feeders and SRAMs of all five team designs, with cycle models |
 | [`compare/`](compare/) | feeders and RAMs of base, pipeline and base-optimized, in three columns |
 | [`systolic-array-part1.html`](systolic-array-part1.html) | part 1: the 8 × 8 systolic array, configurable |

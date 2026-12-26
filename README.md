@@ -1,5 +1,7 @@
 # Convolution Systolic Array
 
+**Try it in your browser: [open the explorer](https://moslemahmed1.github.io/conv-accel-explorer/explorer/) or [start with the lesson](https://moslemahmed1.github.io/conv-accel-explorer/lesson/)**
+
 A small chip that does image convolution. We wrote it in Verilog and took it all the way to a final layout (GDS) on sky130, for our VLSI course (CMPG307, Fall 2026, team T01).
 
 You give it an N×N image (up to 64×64) and a K×K kernel (up to 16×16), and it sends back the filtered image. Inside there's an 8×8 grid of small multiply-and-add units (PEs), so it works on 64 output pixels at the same time.
