@@ -1,6 +1,6 @@
 # Convolution Systolic Array
 
-**Try it in your browser: [open the explorer](https://moslemahmed1.github.io/conv-accel-explorer/explorer/) or [start with the lesson](https://moslemahmed1.github.io/conv-accel-explorer/lesson/)**
+**Try it in your browser: [open the explorer](https://mostafamtk.github.io/Convolution-Systolic-Array/pages/explorer/) or [start with the lesson](https://mostafamtk.github.io/Convolution-Systolic-Array/pages/base-lesson/)**
 
 A small chip that does image convolution. We wrote it in Verilog and took it all the way to a final layout (GDS) on sky130, for our VLSI course (CMPG307, Fall 2026, team T01).
 
@@ -10,11 +10,11 @@ You give it an N×N image (up to 64×64) and a K×K kernel (up to 16×16), and i
 
 This is the actual design going cycle by cycle. Click it to open the explorer and play with it yourself, no install needed. You can switch between the 5 designs we tried, click any block to see what it's doing, and look at the Verilog behind it
 
-[![the explorer, stepping through the 8x8 array](docs/images/explorer.gif)](https://moslemahmed1.github.io/conv-accel-explorer/explorer/)
+[![the explorer, stepping through the 8x8 array](docs/images/explorer.gif)](https://mostafamtk.github.io/Convolution-Systolic-Array/pages/explorer/)
 
 If you're new to this stuff start with the lesson instead. It starts from "what is a word?" and builds up to a full job, following every pixel from the input to the RAMs to the array and back out
 
-[![the lesson, following a job through the RAMs and feeders](docs/images/base-lesson.gif)](https://moslemahmed1.github.io/conv-accel-explorer/lesson/)
+[![the lesson, following a job through the RAMs and feeders](docs/images/base-lesson.gif)](https://mostafamtk.github.io/Convolution-Systolic-Array/pages/base-lesson/)
 
 (GitHub can't run these inside the readme so the gifs are just previews, click them for the real thing)
 
